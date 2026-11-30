@@ -5,6 +5,12 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [Unreleased]
+
+### Changed
+- Updated dependencies:
+  - linuxserver/baseimage-alpine from `9c6e385` to `9422d2b`
+
 ## [2.6.0] - 2026-11-28
 
 ### Added
