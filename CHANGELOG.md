@@ -5,6 +5,15 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [2.6.2] - 2026-12-01
+
+### Security
+- Security updates of the distribution packages, picked up by rebuilding the image:
+  - `busybox` 1.37.0-r32 (CVE-2026-140044)
+  - `libcrypto3` 3.5.9-r2 (CVE-2026-124709)
+  - `libssl3` 3.5.10-r0 (CVE-2026-107494, CVE-2026-120666, CVE-2026-121482, CVE-2026-84785, CVE-2026-84786)
+  - `libssl3` 3.5.9-r2 (CVE-2026-124709)
+
 ## [2.6.1] - 2026-11-30
 
 ### Changed
@@ -381,6 +390,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
+[2.6.2]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.4.3...v2.5.0
