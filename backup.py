@@ -28,7 +28,7 @@ import requests
 import requests.adapters
 import urllib3
 
-VERSION = "2.6.1"
+VERSION = "2.6.2"
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
