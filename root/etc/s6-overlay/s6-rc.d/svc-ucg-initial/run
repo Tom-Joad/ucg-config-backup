@@ -8,6 +8,6 @@ s6-svc -O .
 run_on_start=${RUN_ON_START:-true}
 run_on_start=${run_on_start//[[:space:]]/}
 if [[ ${run_on_start,,} == true ]]; then
-    echo "RUN_ON_START=true, running an initial backup now..."
-    /usr/local/bin/ucg-backup || echo "Initial backup failed; will retry on the next scheduled run."
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] RUN_ON_START=true, running an initial backup now..."
+    /usr/local/bin/ucg-backup || echo "[$(date '+%Y-%m-%d %H:%M:%S')] WARNING: Initial backup failed; will retry on the next scheduled run."
 fi

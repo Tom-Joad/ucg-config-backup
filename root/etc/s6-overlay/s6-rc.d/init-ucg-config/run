@@ -233,9 +233,9 @@ if ! printf '%s\n%s\n' "${base_crontab}" \
     exit 1
 fi
 
-echo "Scheduled backup: '${CRON_SCHEDULE}' (container timezone: $(date +%Z))"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Scheduled backup: '${CRON_SCHEDULE}' (container timezone: $(date +%Z))"
 if (( ${#consoles[@]} > 1 )); then
     labels=()
     for n in "${consoles[@]}"; do labels+=("$(ucg_console_label "${n}")"); done
-    echo "Consoles: ${#consoles[@]} (${labels[*]}), backed up one after the other"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Consoles: ${#consoles[@]} (${labels[*]}), backed up one after the other"
 fi

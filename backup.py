@@ -165,7 +165,7 @@ class CertificateMismatch(RuntimeError):
 
 
 def log(event, level="INFO", always=False, **fields):
-    # One JSON object per line, as standards/runtime.md asks of Python apps:
+    # One JSON object per line, the log format of the Python apps here:
     # `ts` in local time with its offset (UTC prints as Z), `level`, `event`,
     # then the fields. `always` is for the `starting` line, which LOG_LEVEL
     # must not hide.

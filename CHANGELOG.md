@@ -5,6 +5,12 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [Unreleased]
+
+### Changed
+- The container's own start-up lines (schedule, consoles, the initial
+  backup) carry a `[YYYY-MM-DD HH:MM:SS]` time stamp like the first one.
+
 ## [2.6.2] - 2026-12-01
 
 ### Security
@@ -112,8 +118,8 @@ webhook payload) only comes with a new major version.
 - `RUN_TIMEOUT` (`1800` seconds by default): the longest one run may take.
 
 ### Changed
-- Logging is JSON lines with `starting` as the first line of every run, as
-  `standards/runtime.md` asks of Python apps. A wrong setting is logged as
+- Logging is JSON lines with `starting` as the first line of every run,
+  like the other Python apps of this family. A wrong setting is logged as
   `config_invalid`, a failed run as `run_failed`, a certificate that does
   not match the pin as `certificate_mismatch`.
 - The base image digest is the current `baseimage-alpine:3.24`.

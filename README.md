@@ -567,7 +567,8 @@ own `starting` line, which names it in `console`, and a `run_summary` line
 ends the whole run (`consoles`, `failed`, and `failed_consoles` when one
 failed). `LOG_LEVEL` filters.
 The container's start-up (settings check, schedule, the base image's
-banner) is plain text before the first run.
+banner) is plain text before the first run; the container's own lines
+there start with a `[YYYY-MM-DD HH:MM:SS]` time stamp.
 
 ## Support info
 
@@ -586,7 +587,7 @@ cd ucg-config-backup
 docker build --pull -t ucg-config-backup:test .
 
 # Unit tests (Python 3.14, like the image)
-pip install -r requirements.txt pytest
+pip install -r requirements-dev.txt
 pytest -q
 
 # Smoke test of the built image (needs Docker, no console)
