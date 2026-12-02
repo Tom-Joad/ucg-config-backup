@@ -9,7 +9,7 @@ umask "${UMASK:-022}"
 # One backup at a time: the start-up run and a scheduled one, or a manual
 # `docker exec`, must not log in to the console side by side. The lock is
 # held on fd 9 until the last console is done.
-# The wrapper's own messages are JSON lines like backup.py's (standards/runtime.md).
+# The wrapper's own messages are JSON lines like backup.py's.
 log() { # level event [field=value ...]; values are plain text without quotes
     local level=$1 event=$2 tz fields="" pair value
     shift 2
