@@ -8,8 +8,9 @@ webhook payload) only comes with a new major version.
 ## [Unreleased]
 
 ### Changed
-- The container's own start-up lines (schedule, consoles, the initial
-  backup) carry a `[YYYY-MM-DD HH:MM:SS]` time stamp like the first one.
+- Every line the container writes at start-up (wrong settings, schedule,
+  consoles, the initial backup) carries a `[YYYY-MM-DD HH:MM:SS]` time stamp
+  like the first one.
 
 ## [2.6.2] - 2026-12-01
 

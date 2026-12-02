@@ -1,6 +1,9 @@
 #!/usr/bin/with-contenv bash
 # shellcheck shell=bash
 
+# shellcheck source=/dev/null
+source /usr/local/lib/ucg-config-backup/say.sh
+
 # Runs once per container start and then stays down (s6-svc -O).
 s6-svc -O .
 
@@ -8,6 +11,6 @@ s6-svc -O .
 run_on_start=${RUN_ON_START:-true}
 run_on_start=${run_on_start//[[:space:]]/}
 if [[ ${run_on_start,,} == true ]]; then
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] RUN_ON_START=true, running an initial backup now..."
-    /usr/local/bin/ucg-backup || echo "[$(date '+%Y-%m-%d %H:%M:%S')] WARNING: Initial backup failed; will retry on the next scheduled run."
+    ucg_say "RUN_ON_START=true, running an initial backup now..."
+    /usr/local/bin/ucg-backup || ucg_say "WARNING: Initial backup failed; will retry on the next scheduled run."
 fi

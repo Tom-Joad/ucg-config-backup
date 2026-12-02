@@ -59,6 +59,7 @@ ucg_consoles() {
 # Prints an ERROR line for every suffixed setting that belongs to no
 # console, and fails if there is one: a second console whose UCG_HOST_2 is
 # missing would otherwise never be backed up, without a word.
+# Needs ucg_say (say.sh), like the init step that calls it.
 ucg_check_suffixes() {
     local name base n ok=0 settings
     settings=$(IFS='|'; printf '%s' "${UCG_CONSOLE_SETTINGS[*]}")
@@ -67,10 +68,10 @@ ucg_check_suffixes() {
         [[ -n $(ucg_trimmed "${name}") ]] || continue
         base=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
         if [[ ! ${n} =~ ^${UCG_CONSOLE_RE}$ ]] || [[ ${n} == 1 ]]; then
-            echo "ERROR: ${name} is not a setting: console 1 uses ${base} without a suffix, the others end in _2 to _9999" >&2
+            ucg_say "ERROR: ${name} is not a setting: console 1 uses ${base} without a suffix, the others end in _2 to _9999" >&2
             ok=1
         elif [[ -z $(ucg_trimmed "UCG_HOST_${n}") ]]; then
-            echo "ERROR: ${name} is set, but UCG_HOST_${n} is not: console ${n} needs its own UCG_HOST_${n}" >&2
+            ucg_say "ERROR: ${name} is set, but UCG_HOST_${n} is not: console ${n} needs its own UCG_HOST_${n}" >&2
             ok=1
         fi
     done

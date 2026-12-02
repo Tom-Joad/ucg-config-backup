@@ -6,7 +6,9 @@
 
 # The first line of every start, like the one each backup run logs, so a
 # bug report shows the version even when a setting is wrong.
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] ucg-config-backup $(python3 /usr/local/bin/backup.py --version) starting"
+# shellcheck source=/dev/null
+source /usr/local/lib/ucg-config-backup/say.sh
+ucg_say "ucg-config-backup $(python3 /usr/local/bin/backup.py --version) starting"
 
 # shellcheck source=/dev/null
 source /usr/local/lib/ucg-config-backup/consoles.sh
@@ -18,7 +20,7 @@ for n in "${consoles[@]}"; do
     for name in UCG_HOST UCG_USERNAME UCG_PASSWORD; do
         name+=$(ucg_suffix "${n}")
         if [[ -z ${!name:-} ]]; then
-            echo "ERROR: ${name} is required" >&2
+            ucg_say "ERROR: ${name} is required" >&2
             failed=1
         fi
     done
@@ -27,7 +29,7 @@ done
 # The job runs from root's crontab (see below), which a non-root container
 # can't write.
 if [[ -n ${LSIO_NON_ROOT_USER:-} ]]; then
-    echo "ERROR: LSIO_NON_ROOT_USER is not supported: the schedule goes into root's crontab. Use PUID/PGID instead." >&2
+    ucg_say "ERROR: LSIO_NON_ROOT_USER is not supported: the schedule goes into root's crontab. Use PUID/PGID instead." >&2
     exit 1
 fi
 
@@ -35,7 +37,7 @@ check_bool() {
     local value
     value=$(ucg_trimmed "$1")
     if [[ -n ${value} && ${value,,} != true && ${value,,} != false ]]; then
-        echo "ERROR: $1 must be 'true' or 'false', got '${value}'" >&2
+        ucg_say "ERROR: $1 must be 'true' or 'false', got '${value}'" >&2
         failed=1
     fi
 }
@@ -57,21 +59,21 @@ for n in "${consoles[@]}"; do
     network=$(ucg_trimmed "NETWORK_BACKUP${sfx}")
     system=$(ucg_trimmed "SYSTEM_BACKUP${sfx}")
     if [[ ${network,,} == false && ${system,,} == false ]]; then
-        echo "ERROR: NETWORK_BACKUP${sfx} and SYSTEM_BACKUP${sfx} are both 'false', so there is nothing to back up" >&2
+        ucg_say "ERROR: NETWORK_BACKUP${sfx} and SYSTEM_BACKUP${sfx} are both 'false', so there is nothing to back up" >&2
         failed=1
     fi
 
     # The site name goes into a URL path.
     value=$(ucg_trimmed "UCG_SITE${sfx}")
     if [[ -n ${value} && ! ${value} =~ ^[A-Za-z0-9_-]+$ ]]; then
-        echo "ERROR: UCG_SITE${sfx} may only contain letters, digits, '-' and '_', got '${value}'" >&2
+        ucg_say "ERROR: UCG_SITE${sfx} may only contain letters, digits, '-' and '_', got '${value}'" >&2
         failed=1
     fi
 
     # A SHA-256 fingerprint: 64 hex digits, colons optional.
     value=$(ucg_trimmed "UCG_CERT_SHA256${sfx}")
     if [[ -n ${value} && ! ${value//:/} =~ ^[0-9A-Fa-f]{64}$ ]]; then
-        echo "ERROR: UCG_CERT_SHA256${sfx} must be a SHA-256 fingerprint: 64 hex digits, with or without colons" >&2
+        ucg_say "ERROR: UCG_CERT_SHA256${sfx} must be a SHA-256 fingerprint: 64 hex digits, with or without colons" >&2
         failed=1
     fi
 
@@ -80,7 +82,7 @@ for n in "${consoles[@]}"; do
     # https://https://...
     value=$(ucg_trimmed "UCG_HOST${sfx}")
     if [[ -n ${value} ]] && { [[ ! ${value} =~ ${host_re} ]] || (( 10#${BASH_REMATCH[4]:-0} > 65535 )); }; then
-        echo "ERROR: UCG_HOST${sfx} must be a host name or IP address, optionally with :port, without https:// or a path, got '${value}'" >&2
+        ucg_say "ERROR: UCG_HOST${sfx} must be a host name or IP address, optionally with :port, without https:// or a path, got '${value}'" >&2
         failed=1
     fi
 
@@ -90,12 +92,12 @@ for n in "${consoles[@]}"; do
     # case-insensitive file systems (SMB, macOS) would merge "NVR" and "nvr".
     value=$(ucg_trimmed "UCG_NAME${sfx}")
     if [[ -n ${value} && ! ${value} =~ ^[A-Za-z0-9_-]+$ ]]; then
-        echo "ERROR: UCG_NAME${sfx} may only contain letters, digits, '-' and '_', got '${value}'" >&2
+        ucg_say "ERROR: UCG_NAME${sfx} may only contain letters, digits, '-' and '_', got '${value}'" >&2
         failed=1
     fi
     label=$(ucg_console_label "${n}")
     if [[ -n ${label_of[${label,,}]:-} ]]; then
-        echo "ERROR: console ${label_of[${label,,}]} and console ${n} both use the name '${label}' (UCG_NAME, or console-N without one): give each its own UCG_NAME${sfx}" >&2
+        ucg_say "ERROR: console ${label_of[${label,,}]} and console ${n} both use the name '${label}' (UCG_NAME, or console-N without one): give each its own UCG_NAME${sfx}" >&2
         failed=1
     else
         label_of[${label,,}]=${n}
@@ -104,32 +106,32 @@ done
 
 value=$(ucg_trimmed RETENTION_DAYS)
 if [[ -n ${value} && ! ${value} =~ ^[0-9]+$ ]]; then
-    echo "ERROR: RETENTION_DAYS must be a whole number of 0 or more, got '${value}'" >&2
+    ucg_say "ERROR: RETENTION_DAYS must be a whole number of 0 or more, got '${value}'" >&2
     failed=1
 fi
 
 value=$(ucg_trimmed RUN_TIMEOUT)
 if [[ -n ${value} ]] && { [[ ! ${value} =~ ^[0-9]+$ ]] || (( 10#${value} < 1 )); }; then
-    echo "ERROR: RUN_TIMEOUT must be a whole number of seconds, 1 or more, got '${value}'" >&2
+    ucg_say "ERROR: RUN_TIMEOUT must be a whole number of seconds, 1 or more, got '${value}'" >&2
     failed=1
 fi
 
 value=$(ucg_trimmed LOG_LEVEL)
 if [[ -n ${value} && ! ${value^^} =~ ^(DEBUG|INFO|WARNING|ERROR)$ ]]; then
-    echo "ERROR: LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got '${value}'" >&2
+    ucg_say "ERROR: LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got '${value}'" >&2
     failed=1
 fi
 
 value=$(ucg_trimmed WEBHOOK_FORMAT)
 if [[ -n ${value} && ${value,,} != text && ${value,,} != json ]]; then
-    echo "ERROR: WEBHOOK_FORMAT must be 'text' or 'json', got '${value}'" >&2
+    ucg_say "ERROR: WEBHOOK_FORMAT must be 'text' or 'json', got '${value}'" >&2
     failed=1
 fi
 
 # Never echo the URL back: its path is usually the secret.
 value=$(ucg_trimmed WEBHOOK_URL)
 if [[ -n ${value} && ! ${value} =~ ^https?://[^[:space:]/]+ ]]; then
-    echo "ERROR: WEBHOOK_URL must start with http:// or https://" >&2
+    ucg_say "ERROR: WEBHOOK_URL must start with http:// or https://" >&2
     failed=1
 fi
 
@@ -195,7 +197,7 @@ if [[ ${CRON_SCHEDULE} =~ ${cron_re} ]]; then
     fi
 fi
 if [[ ${cron_ok} == 0 ]]; then
-    echo "ERROR: CRON_SCHEDULE must have five valid fields (minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-7), e.g. '0 3 * * *', got '${CRON_SCHEDULE//[$'\n\r']/ }'" >&2
+    ucg_say "ERROR: CRON_SCHEDULE must have five valid fields (minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-7), e.g. '0 3 * * *', got '${CRON_SCHEDULE//[$'\n\r']/ }'" >&2
     failed=1
 fi
 [[ ${failed} == 0 ]] || exit 1
@@ -224,18 +226,18 @@ fi
 # so it needs no volume; this step runs after the base image's
 # init-crontab-config, which would otherwise reinstall its own.
 if ! base_crontab=$(cat /usr/local/share/ucg-config-backup/crontab.root); then
-    echo "ERROR: could not read the base image's crontab" >&2
+    ucg_say "ERROR: could not read the base image's crontab" >&2
     exit 1
 fi
 if ! printf '%s\n%s\n' "${base_crontab}" \
     "${CRON_SCHEDULE} /usr/local/bin/ucg-backup >> /proc/1/fd/1 2>> /proc/1/fd/2" | crontab -u root -; then
-    echo "ERROR: could not install the schedule in root's crontab" >&2
+    ucg_say "ERROR: could not install the schedule in root's crontab" >&2
     exit 1
 fi
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Scheduled backup: '${CRON_SCHEDULE}' (container timezone: $(date +%Z))"
+ucg_say "Scheduled backup: '${CRON_SCHEDULE}' (container timezone: $(date +%Z))"
 if (( ${#consoles[@]} > 1 )); then
     labels=()
     for n in "${consoles[@]}"; do labels+=("$(ucg_console_label "${n}")"); done
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Consoles: ${#consoles[@]} (${labels[*]}), backed up one after the other"
+    ucg_say "Consoles: ${#consoles[@]} (${labels[*]}), backed up one after the other"
 fi
