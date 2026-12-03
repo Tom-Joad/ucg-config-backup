@@ -5,7 +5,7 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
-## [Unreleased]
+## [2.6.3] - 2026-12-03
 
 ### Changed
 - Every line the container writes at start-up (wrong settings, schedule,
@@ -397,6 +397,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
+[2.6.3]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.5.0...v2.6.0
