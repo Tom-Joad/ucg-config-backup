@@ -8,6 +8,7 @@ webhook payload) only comes with a new major version.
 ## [2.6.4] - 2026-12-04
 
 ### Changed
+- pip no longer checks for its own updates during the build.
 - Dependabot waits 7 days after a release before it proposes it and opens
   one grouped pull request per ecosystem.
 - The Trivy scan runs in a job of its own with read-only access and a pinned

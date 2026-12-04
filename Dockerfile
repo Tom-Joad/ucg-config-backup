@@ -22,6 +22,8 @@ COPY requirements.txt /tmp/requirements.txt
 # its CVE surface (e.g. CVE-2025-8869) and anything an attacker could use to
 # pull code into a running container. The upgrade picks up Alpine fixes newer
 # than the pinned base image.
+# The ARG reaches the RUN steps of the build only: no update ping from pip.
+ARG PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apk upgrade --no-cache \
  && apk add --no-cache python3 \
  && python3 -m venv /lsiopy \
