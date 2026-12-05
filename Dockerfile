@@ -1,7 +1,7 @@
 # linuxserver.io's Alpine 3.24 base: s6-overlay, PUID/PGID/UMASK/TZ, the abc
 # user, cron and docker mods, as in every linuxserver.io container.
 # Pinned by digest (a multi-arch index); Dependabot proposes new digests.
-FROM ghcr.io/linuxserver/baseimage-alpine:3.24@sha256:9422d2bfe642ec27ee974bf58add50e4b3b9b5d15eeb41af0844e3cbc3e8f3e3
+FROM ghcr.io/linuxserver/baseimage-alpine:3.25@sha256:f17311cace39ede54122421b6fe62541a8f94487a288cbe027d9a405521e3ec8
 
 # image.source makes a GHCR package inherit the repository's visibility.
 LABEL org.opencontainers.image.source="https://github.com/Tom-Joad/ucg-config-backup" \
