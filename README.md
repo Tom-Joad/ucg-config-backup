@@ -1,9 +1,9 @@
 # ucg-config-backup Docker Container
 
 A self-contained container that backs up the configuration of a Ubiquiti
-UniFi Cloud Gateway Ultra — or any other UniFi OS console (UDM, UDM-Pro,
-UDM-SE, Cloud Key Gen2+, ...) — on a timer, **without needing the console
-to be connected to Ubiquiti's cloud**.
+UniFi Cloud Gateway Ultra, or any other UniFi OS console (UDM, UDM-Pro,
+UDM-SE, Cloud Key Gen2+, ...), on a timer. The console does not need to
+be connected to Ubiquiti's cloud.
 
 Instead of relying on UniFi OS "Automated System Backups" (which only run
 when the console is cloud-connected and upload the backup off-site), this
@@ -85,7 +85,7 @@ switches to `PUID:PGID` itself.
 ## Prerequisites on the UCG Ultra
 
 Create a **dedicated local admin account** for the backups (not a
-cloud/SSO account, and without two-factor authentication — both would
+cloud/SSO account, and without two-factor authentication; both would
 block this simple login flow):
 
 UniFi OS UI → **Settings → Admins & Users → Invite Admin** → enable
@@ -198,7 +198,7 @@ This container has no web UI and exposes no ports. It writes `.unf` and
 ### Synology (Container Manager / Docker)
 
 The image is hosted on GitHub Container Registry (`ghcr.io`), not Docker
-Hub, so DSM's built-in registry search won't find it — you need to add the
+Hub, so DSM's built-in registry search won't find it. You need to add the
 registry first.
 
 1. Open **Container Manager** (DSM 7.2+) or **Docker** (older DSM) →
@@ -206,12 +206,12 @@ registry first.
    * **Name**: anything, e.g. `ghcr`
    * **URL**: `https://ghcr.io`
 2. Go to **Registry**, search for `tom-joad/ucg-config-backup`, and
-   download the `latest` tag — or, if search doesn't surface it, use
+   download the `latest` tag. If search doesn't surface it, use
    **Image** → **Add** → **Add From URL** with
    `ghcr.io/tom-joad/ucg-config-backup:latest` directly.
 3. **Image** → select the downloaded image → **Run** to open the container
    wizard:
-   * **Port Settings**: none needed — this container exposes no ports.
+   * **Port Settings**: none needed, since this container exposes no ports.
    * **Volume**: map a shared folder (e.g. `docker/ucg-config-backup/backups`)
      to `/backups`.
    * **Environment**: add `UCG_HOST`, `UCG_USERNAME`, `UCG_PASSWORD`,
@@ -264,7 +264,7 @@ with it set.
 | `LOCAL_BACKUP_DIR` | | `/backups` | Folder inside the container the backups are written to. Leave it alone and map the host folder to `/backups`; change it only if you must, then map your volume to the new path |
 | `RUN_ON_START` | | `true` | `true` or `false`: run a backup immediately when the container starts |
 | `NOTIFY_ON_SUCCESS` | | `false` | `true` or `false`: also send a webhook on success, not just on failure |
-| `WEBHOOK_URL` | | – | URL to POST run notifications to (e.g. ntfy.sh, Healthchecks.io, Home Assistant) — must start with `http://` or `https://`; treat it as a secret, see [Webhook notifications](#webhook-notifications) |
+| `WEBHOOK_URL` | | – | URL to POST run notifications to (e.g. ntfy.sh, Healthchecks.io, Home Assistant). It must start with `http://` or `https://`; treat it as a secret, see [Webhook notifications](#webhook-notifications) |
 | `WEBHOOK_FORMAT` | | `text` | `text` for a plain-text body, `json` for structured fields (Home Assistant); anything else stops the container |
 | `UCG_HOST_2`, `UCG_USERNAME_2`, `UCG_PASSWORD_2`, ... | | – | A second console (`_3` a third one, and so on), with its own `UCG_NAME_2`, `UCG_SITE_2`, `NETWORK_BACKUP_2`, `SYSTEM_BACKUP_2`, `VERIFY_SSL_2` and `UCG_CERT_SHA256_2`. See [Several consoles](#several-consoles) |
 | `PUID` / `PGID` | | `911` | User and group ID of the backup files, see [Parameters](#parameters) |
@@ -322,14 +322,14 @@ need them.
 
 ## Webhook notifications
 
-If `WEBHOOK_URL` is set, the container sends a POST after a failed run —
-and after a successful one too with `NOTIFY_ON_SUCCESS=true`.
+If `WEBHOOK_URL` is set, the container sends a POST after a failed run,
+and with `NOTIFY_ON_SUCCESS=true` also after a successful one.
 `WEBHOOK_FORMAT` picks the body:
 
-* **`text`** (default) — `UCG backup OK: <filenames>` or
+* `text` (default): `UCG backup OK: <filenames>` or
   `UCG backup FAILED: <error>` as a plain-text body. Works with ntfy.sh and
   Healthchecks.io.
-* **`json`** — an `application/json` body with a fixed set of fields.
+* `json`: an `application/json` body with a fixed set of fields.
   Use this for Home Assistant: its webhook trigger only parses JSON and
   form bodies and silently drops a plain-text one.
 
@@ -355,11 +355,11 @@ and after a successful one too with `NOTIFY_ON_SUCCESS=true`.
 
 | Field | Description |
 | --- | --- |
-| `status` | Always `ok` or `failed` (lowercase) — the value to trigger on |
+| `status` | Always `ok` or `failed` (lowercase); the value to trigger on |
 | `message` | Human-readable part: the filenames on success, the error on failure |
 | `console` | The console's name with [several consoles](#several-consoles): `UCG_NAME(_N)`, else `console-N`. `null` for a single console without `UCG_NAME` |
 | `filename` | Name of the saved Network backup (`.unf`); `null` with `NETWORK_BACKUP=false` |
-| `size_bytes` | Size of that file — use it to catch empty or suspiciously small backups that still report `ok`; `null` with `NETWORK_BACKUP=false`, watch `system_size_bytes` then |
+| `size_bytes` | Size of that file. Use it to catch empty or suspiciously small backups that still report `ok`; `null` with `NETWORK_BACKUP=false`, watch `system_size_bytes` then |
 | `duration_s` | Run duration in seconds |
 | `host`, `site` | `UCG_HOST` and `UCG_SITE` of the run (`UCG_HOST_N` and `UCG_SITE_N` for console N) |
 | `retention_days` | Effective `RETENTION_DAYS` |
@@ -404,7 +404,7 @@ automation:
 
 With `NOTIFY_ON_SUCCESS=true` every run reports in, so Home Assistant can
 also track `trigger.json.timestamp` as a heartbeat and warn on an unusual
-`size_bytes`. Pick a long random webhook id — anyone who knows it can
+`size_bytes`. Pick a long random webhook id: anyone who knows it can
 trigger the automation.
 
 ## Volumes / paths
@@ -455,7 +455,7 @@ belongs to someone else is left alone.
   the password does sit in the container's file system (on the Docker
   host's disk) while the container exists. It is never built into the
   image, never written to `/backups`, and never logged. Anyone with root
-  on the Docker host or `docker exec` access can read it — as they could
+  on the Docker host or `docker exec` access can read it, as they could
   with `docker inspect` anyway.
 * The backup runs as the unprivileged `abc` user (`PUID:PGID`), not as
   root. Only the cron daemon itself and the start-up scripts run as root.
@@ -468,7 +468,7 @@ belongs to someone else is left alone.
   see [Pinning the console's certificate](#pinning-the-consoles-certificate).
   The pin replaces the certificate-authority and host-name checks: a
   certificate renewed on the console needs the new fingerprint here.
-* Use a dedicated local admin account scoped to what backups need — don't
+* Use a dedicated local admin account scoped to what backups need. Don't
   reuse your primary login.
 * The backup files hold the console's whole configuration. With the
   default `UMASK=022` every user on the Docker host can read them. Set
@@ -478,45 +478,45 @@ belongs to someone else is left alone.
 
 ## Troubleshooting
 
-* **`Login rejected (401)`** — wrong username/password, or the account is
+* **`Login rejected (401)`**: wrong username/password, or the account is
   a cloud/SSO account rather than a local one.
-* **`No CSRF token received after login`** — usually means 2FA is enabled
+* **`No CSRF token received after login`**: usually means 2FA is enabled
   on the account; this flow doesn't support 2FA. Use a dedicated account
   without it.
-* **`403` on the `cmd/backup` call (login succeeded)** — most often
+* **`403` on the `cmd/backup` call (login succeeded)**: most often
   insufficient permissions: the account needs **full Administrator / Full
   Management** rights on the Network application, not "Limited Admin" or
   "View Only". Raise its role under **Admins & Users**. Less commonly it's
-  a rotating CSRF token between login and the backup call — the script
+  a rotating CSRF token between login and the backup call. The script
   automatically adopts an `x-updated-csrf-token` from UniFi OS if present, and
   a `403` is retried once after a fresh login before the run fails.
-* **`System backup download rejected (401/403/404)`** — the console
+* **`System backup download rejected (401/403/404)`**: the console
   didn't hand out its system backup. `401`/`403`: the account lacks rights
   on the console itself (see [Prerequisites](#prerequisites-on-the-ucg-ultra)).
   `404`: this UniFi OS version doesn't have the download. The Network
   backup of the run is saved either way (with `NETWORK_BACKUP=false` the
   run saved nothing); `SYSTEM_BACKUP=false` turns the system backup off.
-* **`Backup command not found (404)`** — the console has no Network
+* **`Backup command not found (404)`**: the console has no Network
   application (a UniFi NVR), or `UCG_SITE` is wrong. On an NVR set `NETWORK_BACKUP=false`, see
   [Consoles without the Network application](#consoles-without-the-network-application-unifi-nvr).
-* **`Unexpected backup response, no download URL`** — the API response
+* **`Unexpected backup response, no download URL`**: the API response
   shape can differ slightly between firmware versions; check the log
   (`docker logs ucg-config-backup`) and verify `UCG_SITE` (the site name
   is `default` unless you renamed it). The console's answer itself is not
   logged.
-* **`Download is only N bytes` / `Download is plain text`** — the console
+* **`Download is only N bytes` / `Download is plain text`**: the console
   answered with an error text instead of a backup. It is not kept and
   doesn't count towards the retention. Check the account's rights and run
   it again.
-* **`The run took longer than RUN_TIMEOUT`** — the console or the network
+* **`The run took longer than RUN_TIMEOUT`**: the console or the network
   stalled. The run was stopped, the next scheduled one starts normally.
-* **`Download returned text/html instead of a backup file`** — the console
+* **`Download returned text/html instead of a backup file`**: the console
   answered the download with a web page, usually because the session
   ended or the firmware changed the download path. Run it again; if it
   stays, open an issue with the log lines.
-* **`run_skipped` (`a backup is already running`)** — a scheduled or manual
+* **`run_skipped` (`a backup is already running`)**: a scheduled or manual
   run started while another one was still going. Nothing to do.
-* **`The console's certificate does not match UCG_CERT_SHA256`** — the
+* **`The console's certificate does not match UCG_CERT_SHA256`**: the
   console presents another certificate than the pinned one. If you renewed
   or replaced it, copy the new fingerprint from the message (or the
   `console_certificate` log line) into `UCG_CERT_SHA256`; if you did not,
@@ -596,7 +596,7 @@ tests/smoke.sh ucg-config-backup:test
 
 ## Changelog, security and license
 
-* [CHANGELOG.md](CHANGELOG.md) — what changed in each release
-* [SECURITY.md](SECURITY.md) — how to report a vulnerability, and how to
+* [CHANGELOG.md](CHANGELOG.md): what changed in each release
+* [SECURITY.md](SECURITY.md): how to report a vulnerability, and how to
   verify an image
 * [MIT](LICENSE)

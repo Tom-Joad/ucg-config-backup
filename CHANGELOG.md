@@ -5,6 +5,11 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [Unreleased]
+
+### Docs
+- Plainer wording in the README.
+
 ## [2.6.4] - 2026-12-04
 
 ### Changed
