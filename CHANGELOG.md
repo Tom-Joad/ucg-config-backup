@@ -5,6 +5,15 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [2.6.7] - 2026-12-10
+
+### Security
+- Security updates of the distribution packages, picked up by rebuilding the image:
+  - `pyc` 3.14.11-r0 (CVE-2026-115791)
+  - `python3-pyc` 3.14.11-r0 (CVE-2026-115791)
+  - `python3-pycache-pyc0` 3.14.11-r0 (CVE-2026-115791)
+  - `python3` 3.14.11-r0 (CVE-2026-115791)
+
 ## [2.6.6] - 2026-12-09
 
 ### Security
@@ -419,6 +428,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
+[2.6.7]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.6...v2.6.7
 [2.6.6]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.5...v2.6.6
 [2.6.5]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.4...v2.6.5
 [2.6.4]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.3...v2.6.4
