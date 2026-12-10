@@ -28,6 +28,35 @@ import requests
 import requests.adapters
 import urllib3
 
+
+# Some local DNS servers (Cloudflare Gateway with an IPv4-only override, among
+# others) answer the AAAA query for a name with NXDOMAIN instead of an empty
+# NOERROR. glibc takes the A record anyway; musl, which the Alpine image uses,
+# fails the whole lookup, so local webhook names became unreachable. When an
+# AF_UNSPEC lookup says the name doesn't exist, ask for IPv4 and for IPv6
+# alone; names that really don't exist still fail with the first error.
+# Loading the module again (tests do) must not wrap the wrapper.
+_getaddrinfo = getattr(socket.getaddrinfo, "original", socket.getaddrinfo)
+_NOT_FOUND = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
+
+
+def getaddrinfo_with_fallback(host, port, family=0, type=0, proto=0, flags=0):  # noqa: A002 - socket's own signature
+    try:
+        return _getaddrinfo(host, port, family, type, proto, flags)
+    except socket.gaierror as exc:
+        if family != socket.AF_UNSPEC or exc.errno not in _NOT_FOUND:
+            raise
+        for single in (socket.AF_INET, socket.AF_INET6):
+            try:
+                return _getaddrinfo(host, port, single, type, proto, flags)
+            except socket.gaierror:
+                continue
+        raise
+
+
+getaddrinfo_with_fallback.original = _getaddrinfo
+socket.getaddrinfo = getaddrinfo_with_fallback
+
 VERSION = "2.6.7"
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import shutil
 import ssl
 import subprocess
@@ -1137,3 +1138,57 @@ def test_retention_leaves_another_consoles_folder_alone(settings):
     run = new_run()
     backup.apply_retention(run)
     assert folder.is_dir() and run["retention_warnings"] == 0 and run["system_backups_kept"] == 0
+
+
+DNS_V4 = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 443))]
+DNS_V6 = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fd00::5", 443, 0, 0))]
+DNS_NONAME = socket.gaierror(socket.EAI_NONAME, "Name does not resolve")
+
+
+def fake_resolver(monkeypatch, module, answers):
+    """A getaddrinfo that answers per family from `answers` and records each call."""
+    calls = []
+
+    def fake(host, port, family=0, type=0, proto=0, flags=0):  # noqa: A002
+        calls.append(family)
+        answer = answers[family]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(module, "_getaddrinfo", fake)
+    return calls
+
+
+def test_lookup_falls_back_to_ipv4_after_nxdomain_for_ipv6(monkeypatch):
+    # Cloudflare Gateway override: A answers, AAAA says NXDOMAIN, musl fails AF_UNSPEC.
+    calls = fake_resolver(monkeypatch, backup, {socket.AF_UNSPEC: DNS_NONAME, socket.AF_INET: DNS_V4, socket.AF_INET6: DNS_NONAME})
+    assert backup.getaddrinfo_with_fallback("hass.example", 443) == DNS_V4
+    assert calls == [socket.AF_UNSPEC, socket.AF_INET]
+
+
+def test_lookup_falls_back_to_ipv6(monkeypatch):
+    fake_resolver(monkeypatch, backup, {socket.AF_UNSPEC: DNS_NONAME, socket.AF_INET: DNS_NONAME, socket.AF_INET6: DNS_V6})
+    assert backup.getaddrinfo_with_fallback("v6.example", 443) == DNS_V6
+
+
+def test_unknown_name_still_fails_with_the_first_error(monkeypatch):
+    fake_resolver(monkeypatch, backup, {socket.AF_UNSPEC: DNS_NONAME, socket.AF_INET: DNS_NONAME, socket.AF_INET6: DNS_NONAME})
+    with pytest.raises(socket.gaierror) as caught:
+        backup.getaddrinfo_with_fallback("nowhere.example", 443)
+    assert caught.value is DNS_NONAME
+
+
+def test_other_lookups_are_untouched(monkeypatch):
+    again = socket.gaierror(socket.EAI_AGAIN, "Try again")
+    calls = fake_resolver(monkeypatch, backup, {socket.AF_UNSPEC: again, socket.AF_INET: DNS_NONAME})
+    with pytest.raises(socket.gaierror):
+        backup.getaddrinfo_with_fallback("busy.example", 443)
+    with pytest.raises(socket.gaierror):
+        backup.getaddrinfo_with_fallback("v4.example", 443, socket.AF_INET)
+    assert calls == [socket.AF_UNSPEC, socket.AF_INET]
+
+
+def test_socket_lookups_go_through_the_fallback_once():
+    assert socket.getaddrinfo.original is backup._getaddrinfo
+    assert not hasattr(backup._getaddrinfo, "original")  # never a wrapper around a wrapper
