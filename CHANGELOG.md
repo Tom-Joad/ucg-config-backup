@@ -5,9 +5,11 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
-## [Unreleased]
+## [2.6.10] - 2026-12-13
 
 ### Changed
+- Updated dependencies:
+  - idna from 3.20 to 3.21
 - The services are defined in `/etc/s6-overlay/user-bundles.d`, where the
   linuxserver.io base image on Alpine 3.25 reads them. In the old place
   (`s6-rc.d/user`) the base image skips its own list, so cron would not
@@ -454,7 +456,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
-[Unreleased]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.9...HEAD
+[2.6.10]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.9...v2.6.10
 [2.6.9]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.8...v2.6.9
 [2.6.8]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.7...v2.6.8
 [2.6.7]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.6...v2.6.7
