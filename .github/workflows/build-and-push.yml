@@ -166,7 +166,7 @@ jobs:
           TRIVY_DISABLE_TELEMETRY: "true"
           TRIVY_SKIP_VERSION_CHECK: "true"
         with:
-          version: v0.76.2
+          version: v0.77.0
           image-ref: ${{ env.IMAGE }}@${{ needs.build.outputs.digest }}
           format: table
           severity: HIGH,CRITICAL

@@ -110,7 +110,7 @@ need no change: their system backup already includes Protect.
 
 ## Supported architectures
 
-Simply pulling `ghcr.io/tom-joad/ucg-config-backup:latest` retrieves the
+Pulling `ghcr.io/tom-joad/ucg-config-backup:latest` retrieves the
 correct image for your architecture.
 
 | Architecture | Available | Tag |
