@@ -5,6 +5,12 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [2.6.11] - 2026-12-15
+
+### Changed
+- Updated dependencies:
+  - linuxserver/baseimage-alpine from `76d4271` to `9cf9f19` in the docker group across 1 directory
+
 ## [2.6.10] - 2026-12-13
 
 ### Changed
@@ -456,6 +462,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
+[2.6.11]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.10...v2.6.11
 [2.6.10]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.9...v2.6.10
 [2.6.9]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.8...v2.6.9
 [2.6.8]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.7...v2.6.8
