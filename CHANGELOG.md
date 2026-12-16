@@ -5,6 +5,12 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [2.6.12] - 2026-12-16
+
+### Security
+- Security updates of the distribution packages, picked up by rebuilding the image:
+  - `libcurl` 8.24.0-r0 (CVE-2026-111480, CVE-2026-111481, CVE-2026-111484, CVE-2026-111878, CVE-2026-111950, CVE-2026-111951, CVE-2026-111952, CVE-2026-111954, CVE-2026-124333, CVE-2026-124334, CVE-2026-125700, CVE-2026-125701)
+
 ## [2.6.11] - 2026-12-15
 
 ### Changed
@@ -462,6 +468,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
+[2.6.12]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.11...v2.6.12
 [2.6.11]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.10...v2.6.11
 [2.6.10]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.9...v2.6.10
 [2.6.9]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.8...v2.6.9
