@@ -259,6 +259,8 @@ with it set.
 | `NETWORK_BACKUP` | | `true` | `true` or `false`: save the Network application's backup (`.unf`). Set `false` on a console without the Network application, e.g. a [UniFi NVR](#consoles-without-the-network-application-unifi-nvr) |
 | `SYSTEM_BACKUP` | | `true` | `true` or `false`: also save the console's system backup (all applications and settings) next to the Network backup. `NETWORK_BACKUP` and `SYSTEM_BACKUP` can't both be `false` |
 | `VERIFY_SSL` | | `false` | `true` or `false` (any case; anything else stops the container): verify the console's TLS certificate (UniFi OS ships a self-signed cert by default) |
+| `REQUESTS_CA_BUNDLE` | | – | Path inside the container to a CA file to check the console's certificate against. Only counts with `VERIFY_SSL=true`; with `false` it is ignored. Mount the file into the container |
+| `CURL_CA_BUNDLE` | | – | The same as `REQUESTS_CA_BUNDLE`, used when that one isn't set |
 | `CRON_SCHEDULE` | | `0 3 * * *` | Cron expression for the backup run (five fields, each inside its range, separated by spaces or tabs; anything else stops the container with an `ERROR:` line) |
 | `RETENTION_DAYS` | | `30` | Delete local backups older than N days (`0` = keep forever; anything but a whole number of 0 or more stops the container). The newest three backups of each kind are always kept |
 | `UCG_CERT_SHA256` | | – | SHA-256 fingerprint of the console's TLS certificate (64 hex digits, colons optional, any case). When set, every connection must present exactly that certificate, whatever `VERIFY_SSL` says; a mismatch fails the run. See [Pinning the console's certificate](#pinning-the-consoles-certificate) |
@@ -494,9 +496,9 @@ alone.
   The pin replaces the certificate-authority and host-name checks: a
   certificate renewed on the console needs the new fingerprint here.
 * The console is always reached directly: `HTTPS_PROXY`, `HTTP_PROXY` and
-  `ALL_PROXY` only apply to the webhook. `REQUESTS_CA_BUNDLE` (a CA file to
-  check the console's certificate against) only counts with
-  `VERIFY_SSL=true`.
+  `ALL_PROXY` only apply to the webhook. `REQUESTS_CA_BUNDLE` or
+  `CURL_CA_BUNDLE` (a CA file to check the console's certificate against)
+  only counts with `VERIFY_SSL=true`.
 * Use a dedicated local admin account scoped to what backups need. Don't
   reuse your primary login.
 * The backup files hold the console's whole configuration. With the
