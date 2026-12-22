@@ -159,6 +159,23 @@ wait_for_log 'FAKE-RUN'
 in_log "FAKE-RUN uid=$PUID home=/tmp" || fail "the wrapper did not run Python as PUID with HOME=/tmp"
 docker rm -f "$NAME" >/dev/null
 
+# The wrapper's own limit is RUN_TIMEOUT plus 120 s. Blanks and a leading zero
+# are allowed in the setting and must not shorten it.
+echo "== the wrapper's time limit follows RUN_TIMEOUT with blanks and a leading zero"
+cat > "$WORK/fake-timeout" <<'SH'
+#!/bin/sh
+echo "FAKE-TIMEOUT $*"
+SH
+chmod 755 "$WORK/fake-timeout"
+for value in ' 3600 ' 0600 0900; do
+    seconds=$(tr -d ' ' <<<"$value"); seconds=$((10#$seconds + 120))
+    docker run -d --name "$NAME" -e UCG_HOST=x -e UCG_USERNAME=x -e UCG_PASSWORD=x \
+        -e RUN_TIMEOUT="$value" -v "$WORK/fake-timeout:/usr/local/bin/timeout:ro" "$IMAGE" >/dev/null
+    wait_for_log 'FAKE-TIMEOUT'
+    in_log "FAKE-TIMEOUT -s KILL $seconds " || fail "RUN_TIMEOUT='$value' does not give the wrapper $seconds s"
+    docker rm -f "$NAME" >/dev/null
+done
+
 # --- runs against a stub console ----------------------------------------------
 # The stub listens on the host; the container reaches it as host.docker.internal.
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])'; }

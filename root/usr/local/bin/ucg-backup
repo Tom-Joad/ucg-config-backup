@@ -67,12 +67,13 @@ rm -f "${SKIPS}"
 # Backstop behind the run's own RUN_TIMEOUT (a stuck name lookup doesn't
 # reach Python's signal handler): the lock goes with the process. Each
 # console has its own.
-limit=${RUN_TIMEOUT:-1800}
-[[ ${limit} =~ ^[0-9]+$ ]] || limit=1800 # a bad value is reported by backup.py
-run=(timeout -s KILL "$((limit + 120))" "${run[@]}")
-
 # shellcheck source=/dev/null
 source /usr/local/lib/ucg-config-backup/consoles.sh
+limit=$(ucg_trimmed RUN_TIMEOUT)
+[[ ${limit} =~ ^[0-9]+$ ]] || limit=1800 # not set; a bad value is reported by backup.py
+# 10#: a leading zero is not octal, as in the init step and backup.py.
+run=(timeout -s KILL "$((10#${limit} + 120))" "${run[@]}")
+
 mapfile -t consoles < <(ucg_consoles)
 # A single console runs as it always did, without UCG_CONSOLE. So does a
 # call with arguments (--version, --skipped): it is about the whole run,
