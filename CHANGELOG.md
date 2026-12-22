@@ -522,6 +522,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
+[2.7.0]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.15...v2.7.0
 [2.6.15]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.14...v2.6.15
 [2.6.14]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.13...v2.6.14
 [2.6.13]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.12...v2.6.13
