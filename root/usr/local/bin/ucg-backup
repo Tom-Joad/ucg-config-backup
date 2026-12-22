@@ -3,8 +3,13 @@
 
 # with-contenv puts the container environment (the password included) into
 # this process; no setting is read from a file of the app's own. UMASK only
-# applies to s6 services on its own, not to cron jobs.
-umask "${UMASK:-022}"
+# applies to s6 services on its own, not to cron jobs. The init step has
+# checked it; if it is unusable all the same, only the owner may read the
+# backups.
+# shellcheck source=/dev/null
+source /usr/local/lib/ucg-config-backup/consoles.sh
+mask=$(ucg_trimmed UMASK)
+umask "${mask:-022}" || umask 077
 
 # One backup at a time: the start-up run and a scheduled one, or a manual
 # `docker exec`, must not log in to the console side by side. The lock is
@@ -67,8 +72,6 @@ rm -f "${SKIPS}"
 # Backstop behind the run's own RUN_TIMEOUT (a stuck name lookup doesn't
 # reach Python's signal handler): the lock goes with the process. Each
 # console has its own.
-# shellcheck source=/dev/null
-source /usr/local/lib/ucg-config-backup/consoles.sh
 limit=$(ucg_trimmed RUN_TIMEOUT)
 [[ ${limit} =~ ^[0-9]+$ ]] || limit=1800 # not set; a bad value is reported by backup.py
 # 10#: a leading zero is not octal, as in the init step and backup.py.

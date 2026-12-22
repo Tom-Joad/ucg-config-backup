@@ -77,6 +77,8 @@ expect_stop "RUN_ON_START=on" "ERROR: RUN_ON_START must be" -e RUN_ON_START=on
 expect_stop "LOG_LEVEL=LOUD" 'ERROR: LOG_LEVEL must be' -e LOG_LEVEL=LOUD
 expect_stop "a malformed UCG_CERT_SHA256" 'ERROR: UCG_CERT_SHA256 must be' -e UCG_CERT_SHA256=abc123
 expect_stop "RETENTION_DAYS=abc" 'ERROR: RETENTION_DAYS must be a whole number' -e RETENTION_DAYS=abc
+expect_stop "UMASK=u77" 'ERROR: UMASK must be an octal number' -e UMASK=u77
+expect_stop "UMASK=1777" 'ERROR: UMASK must be an octal number' -e UMASK=1777
 expect_stop "WEBHOOK_FORMAT=xml" "ERROR: WEBHOOK_FORMAT must be 'text' or 'json'" -e WEBHOOK_FORMAT=xml
 expect_stop "a UCG_HOST with a scheme" 'ERROR: UCG_HOST must be a host name' -e UCG_HOST=https://192.0.2.1/
 FORBIDDEN=smoke-secret expect_stop "a WEBHOOK_URL without a scheme" 'ERROR: WEBHOOK_URL must start with http' \

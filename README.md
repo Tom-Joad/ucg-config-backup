@@ -271,7 +271,7 @@ with it set.
 | `WEBHOOK_FORMAT` | | `text` | `text` for a plain-text body, `json` for structured fields (Home Assistant); anything else stops the container |
 | `UCG_HOST_2`, `UCG_USERNAME_2`, `UCG_PASSWORD_2`, ... | | – | A second console (`_3` a third one, and so on), with its own `UCG_NAME_2`, `UCG_SITE_2`, `NETWORK_BACKUP_2`, `SYSTEM_BACKUP_2`, `VERIFY_SSL_2` and `UCG_CERT_SHA256_2`. See [Several consoles](#several-consoles) |
 | `PUID` / `PGID` | | `911` | User and group ID of the backup files, see [Parameters](#parameters) |
-| `UMASK` | | `022` | Umask of the backup files |
+| `UMASK` | | `022` | Umask of the backup files, an octal number; anything else stops the container |
 | `TZ` | | `UTC` | Timezone for the schedule and log timestamps |
 
 ## Several consoles

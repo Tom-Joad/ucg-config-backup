@@ -116,6 +116,14 @@ if [[ -n ${value} ]] && { [[ ! ${value} =~ ^[0-9]+$ ]] || (( 10#${value} < 1 ));
     failed=1
 fi
 
+# bash ignores a umask it can't read, and the backups would be readable by
+# everyone.
+value=$(ucg_trimmed UMASK)
+if [[ -n ${value} && ! ${value} =~ ^0?[0-7]{1,3}$ ]]; then
+    ucg_say "ERROR: UMASK must be an octal number such as 022 or 077, got '${value}'" >&2
+    failed=1
+fi
+
 value=$(ucg_trimmed LOG_LEVEL)
 if [[ -n ${value} && ! ${value^^} =~ ^(DEBUG|INFO|WARNING|ERROR)$ ]]; then
     ucg_say "ERROR: LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got '${value}'" >&2
@@ -216,11 +224,11 @@ mkdir -p "${BACKUP_DIR}"
 # own folders, if they exist. Those lie in a folder abc can write to, so a
 # link there is not followed.
 hand_over() {
-    local dir=$1 mask=${UMASK:-022}
+    local dir=$1 mask
+    mask=$(ucg_trimmed UMASK)
     [[ $(stat -c %u "${dir}") == 0 ]] || return 0
     lsiown abc:abc "${dir}"
-    [[ ${mask} =~ ^[0-7]{1,4}$ ]] || mask=022
-    chmod "$(printf '%o' $(( 0777 & ~0${mask} )))" "${dir}"
+    chmod "$(printf '%o' $(( 0777 & ~0${mask:-022} )))" "${dir}"
 }
 hand_over "${BACKUP_DIR}"
 for n in "${consoles[@]}"; do
