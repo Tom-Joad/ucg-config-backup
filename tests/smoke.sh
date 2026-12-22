@@ -145,6 +145,18 @@ check_backup_dir rootdir077 0:0 755 077 "$PUID" 700
 echo "== a backup folder of another user is left alone, owner and mode"
 check_backup_dir otherdir 4242:4242 750 002 4242 750
 
+echo "== a console's own root-owned folder is handed over too, a link in its place is not followed"
+docker run --rm --entrypoint sh -v "$WORK:/w" "$IMAGE" -c "mkdir -p /w/consoles/nvr /w/consoles/other /w/consoles/target \
+    && chown $PUID:$PGID /w/consoles && ln -s target /w/consoles/console-3"
+docker run -d --name "$NAME" -e PUID="$PUID" -e PGID="$PGID" -e UCG_HOST=x -e UCG_USERNAME=x -e UCG_PASSWORD=x \
+    "${CONSOLE2[@]}" -e UCG_NAME_2=nvr -e UCG_HOST_3=z -e UCG_USERNAME_3=x -e UCG_PASSWORD_3=x \
+    -e UMASK=027 -e RUN_ON_START=false -v "$WORK/consoles:/backups" "$IMAGE" >/dev/null
+wait_for_log '\[ls\.io-init\] done'
+[[ $(stat -c '%u %a' "$WORK/consoles/nvr") == "$PUID 750" ]] || fail "nvr is $(stat -c '%u %a' "$WORK/consoles/nvr"), not $PUID 750"
+[[ $(stat -c %u "$WORK/consoles/other") == 0 ]] || fail "a folder that belongs to no console was handed over"
+[[ $(stat -c %u "$WORK/consoles/target") == 0 ]] || fail "a link in the place of a console's folder was followed"
+docker rm -f "$NAME" >/dev/null
+
 # The wrapper drops to abc and gives it a HOME it can read. A stand-in for
 # backup.py reports who runs it; the real one needs a console.
 echo "== the wrapper runs Python as PUID with a usable HOME"

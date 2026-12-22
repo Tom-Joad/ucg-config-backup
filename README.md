@@ -453,8 +453,9 @@ console has a folder of its own:
 `/backups` is the only volume; the container keeps no other state. Its
 crontab is rebuilt from `CRON_SCHEDULE` at every start. If the host folder
 for `/backups` doesn't exist yet or belongs to root, the container hands
-it to `PUID:PGID` at start (not recursively); a folder that already
-belongs to someone else is left alone.
+it to `PUID:PGID` at start (not recursively), and does the same with the
+consoles' own folders; a folder that already belongs to someone else is left
+alone.
 
 ## Upgrading
 
