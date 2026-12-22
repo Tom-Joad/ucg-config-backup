@@ -77,6 +77,8 @@ expect_stop "RUN_ON_START=on" "ERROR: RUN_ON_START must be" -e RUN_ON_START=on
 expect_stop "LOG_LEVEL=LOUD" 'ERROR: LOG_LEVEL must be' -e LOG_LEVEL=LOUD
 expect_stop "a malformed UCG_CERT_SHA256" 'ERROR: UCG_CERT_SHA256 must be' -e UCG_CERT_SHA256=abc123
 expect_stop "RETENTION_DAYS=abc" 'ERROR: RETENTION_DAYS must be a whole number' -e RETENTION_DAYS=abc
+expect_stop "UMASK=u77" 'ERROR: UMASK must be an octal number' -e UMASK=u77
+expect_stop "UMASK=1777" 'ERROR: UMASK must be an octal number' -e UMASK=1777
 expect_stop "WEBHOOK_FORMAT=xml" "ERROR: WEBHOOK_FORMAT must be 'text' or 'json'" -e WEBHOOK_FORMAT=xml
 expect_stop "a UCG_HOST with a scheme" 'ERROR: UCG_HOST must be a host name' -e UCG_HOST=https://192.0.2.1/
 FORBIDDEN=smoke-secret expect_stop "a WEBHOOK_URL without a scheme" 'ERROR: WEBHOOK_URL must start with http' \
@@ -145,6 +147,18 @@ check_backup_dir rootdir077 0:0 755 077 "$PUID" 700
 echo "== a backup folder of another user is left alone, owner and mode"
 check_backup_dir otherdir 4242:4242 750 002 4242 750
 
+echo "== a console's own root-owned folder is handed over too, a link in its place is not followed"
+docker run --rm --entrypoint sh -v "$WORK:/w" "$IMAGE" -c "mkdir -p /w/consoles/nvr /w/consoles/other /w/consoles/target \
+    && chown $PUID:$PGID /w/consoles && ln -s target /w/consoles/console-3"
+docker run -d --name "$NAME" -e PUID="$PUID" -e PGID="$PGID" -e UCG_HOST=x -e UCG_USERNAME=x -e UCG_PASSWORD=x \
+    "${CONSOLE2[@]}" -e UCG_NAME_2=nvr -e UCG_HOST_3=z -e UCG_USERNAME_3=x -e UCG_PASSWORD_3=x \
+    -e UMASK=027 -e RUN_ON_START=false -v "$WORK/consoles:/backups" "$IMAGE" >/dev/null
+wait_for_log '\[ls\.io-init\] done'
+[[ $(stat -c '%u %a' "$WORK/consoles/nvr") == "$PUID 750" ]] || fail "nvr is $(stat -c '%u %a' "$WORK/consoles/nvr"), not $PUID 750"
+[[ $(stat -c %u "$WORK/consoles/other") == 0 ]] || fail "a folder that belongs to no console was handed over"
+[[ $(stat -c %u "$WORK/consoles/target") == 0 ]] || fail "a link in the place of a console's folder was followed"
+docker rm -f "$NAME" >/dev/null
+
 # The wrapper drops to abc and gives it a HOME it can read. A stand-in for
 # backup.py reports who runs it; the real one needs a console.
 echo "== the wrapper runs Python as PUID with a usable HOME"
@@ -158,6 +172,23 @@ docker run -d --name "$NAME" -e PUID="$PUID" -e PGID="$PGID" -e UCG_HOST=x -e UC
 wait_for_log 'FAKE-RUN'
 in_log "FAKE-RUN uid=$PUID home=/tmp" || fail "the wrapper did not run Python as PUID with HOME=/tmp"
 docker rm -f "$NAME" >/dev/null
+
+# The wrapper's own limit is RUN_TIMEOUT plus 120 s. Blanks and a leading zero
+# are allowed in the setting and must not shorten it.
+echo "== the wrapper's time limit follows RUN_TIMEOUT with blanks and a leading zero"
+cat > "$WORK/fake-timeout" <<'SH'
+#!/bin/sh
+echo "FAKE-TIMEOUT $*"
+SH
+chmod 755 "$WORK/fake-timeout"
+for value in ' 3600 ' 0600 0900; do
+    seconds=$(tr -d ' ' <<<"$value"); seconds=$((10#$seconds + 120))
+    docker run -d --name "$NAME" -e UCG_HOST=x -e UCG_USERNAME=x -e UCG_PASSWORD=x \
+        -e RUN_TIMEOUT="$value" -v "$WORK/fake-timeout:/usr/local/bin/timeout:ro" "$IMAGE" >/dev/null
+    wait_for_log 'FAKE-TIMEOUT'
+    in_log "FAKE-TIMEOUT -s KILL $seconds " || fail "RUN_TIMEOUT='$value' does not give the wrapper $seconds s"
+    docker rm -f "$NAME" >/dev/null
+done
 
 # --- runs against a stub console ----------------------------------------------
 # The stub listens on the host; the container reaches it as host.docker.internal.
@@ -230,7 +261,7 @@ grep -qF "Expected $WRONG, got $PIN" "$WORK/run.out" || fail "no message naming 
 [[ -z $(find "$WORK/stub-backups" -name 'ucg-*') ]] || fail "a backup was saved despite a wrong pin"
 docker rm -f "$NAME" >/dev/null
 
-echo "== an error text with status 200 is no backup"
+echo "== an error text with status 200 is no backup, and the system backup is still saved"
 reset_stub_backups
 : > "$HOOKS"
 start_stub_container err200
@@ -239,7 +270,8 @@ docker exec "$NAME" /usr/local/bin/ucg-backup >"$WORK/run.out" 2>&1; rc=$?
 set -e
 [[ $rc != 0 ]] || fail "an error text was accepted as a backup"
 grep -q '"level":"ERROR","event":"run_failed","error":"Download is only' "$WORK/run.out" || fail "no error about the small download: $(cat "$WORK/run.out")"
-[[ -z $(find "$WORK/stub-backups" -name 'ucg-*') ]] || fail "an error text was kept as a backup"
+[[ -z $(find "$WORK/stub-backups" -name 'ucg-backup-*') ]] || fail "an error text was kept as a backup"
+[[ $(find "$WORK/stub-backups" -name 'ucg-system-backup-*.unifi' | wc -l) == 1 ]] || fail "the failed Network backup kept the system backup from being saved"
 for _ in $(seq 1 10); do grep -q '"status": *"failed"' "$HOOKS" && break; sleep 1; done
 grep -q '"status": *"failed"' "$HOOKS" || fail "no failure webhook arrived"
 docker rm -f "$NAME" >/dev/null
@@ -262,7 +294,8 @@ grep -q '"level":"ERROR","event":"run_summary","consoles":2,"failed":1,"failed_c
     || fail "no run summary naming the failed console: $(cat "$WORK/run.out")"
 [[ $(find "$WORK/stub-backups/nvr" -name 'ucg-backup-*.unf' | wc -l) == 1 ]] || fail "no Network backup in /backups/nvr"
 [[ $(find "$WORK/stub-backups/nvr" -name 'ucg-system-backup-*.unifi' | wc -l) == 1 ]] || fail "no system backup in /backups/nvr"
-[[ -z $(find "$WORK/stub-backups" -maxdepth 1 -name 'ucg-*') ]] || fail "console 1 kept its error text, or console 2 wrote to the root"
+[[ -z $(find "$WORK/stub-backups" -maxdepth 1 -name 'ucg-backup-*') ]] || fail "console 1 kept its error text, or console 2 wrote to the root"
+[[ $(find "$WORK/stub-backups" -maxdepth 1 -name 'ucg-system-backup-*' | wc -l) == 1 ]] || fail "not exactly console 1's system backup in the root"
 for _ in $(seq 1 10); do [[ $(wc -l <"$HOOKS") -ge 2 ]] && break; sleep 1; done
 [[ $(wc -l <"$HOOKS") == 2 ]] || fail "expected two webhooks, got: $(cat "$HOOKS")"
 grep -q '"status": *"failed".*"console": *"console-1"' "$HOOKS" || fail "no failure webhook of console 1: $(cat "$HOOKS")"

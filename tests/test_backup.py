@@ -23,6 +23,8 @@ SYSTEM_DATA = b"\x00system" + bytes(range(255, -1, -1)) * 8
 
 
 class FakeResponse:
+    history = ()  # no redirects
+
     def __init__(self, status=200, headers=None, json_data=None, content=b"", text=""):
         self.status_code = status
         self.headers = headers or {}
@@ -163,6 +165,87 @@ def test_notify_does_not_retry_on_4xx(monkeypatch):
     monkeypatch.setattr(requests, "post", lambda *a, **k: calls.append(1) or FakeResponse(status=404))
     backup.notify(False, "x", new_run())
     assert len(calls) == 1
+
+
+@pytest.fixture
+def redirecting_hook(monkeypatch):
+    """A webhook at /<status> that redirects with that status; records what arrives at /final."""
+    import http.server
+
+    arrived = []
+
+    class Hook(http.server.BaseHTTPRequestHandler):
+        def answer(self):
+            body = self.rfile.read(int(self.headers.get("content-length", 0)))
+            if self.path == "/final":
+                arrived.append((self.command, body))
+                self.send_response(200)
+            else:
+                self.send_response(int(self.path[1:4]))
+                if not self.path.endswith("/bare"):
+                    self.send_header("Location", "/final")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_POST = answer
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Hook)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(backup, "WEBHOOK_FORMAT", "text")
+    monkeypatch.setattr(time, "sleep", lambda s: pytest.fail("must not retry"))
+    yield f"http://127.0.0.1:{server.server_address[1]}", arrived
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("path", ["301", "302", "303", "302/bare"])
+def test_a_redirect_that_loses_the_message_is_logged(redirecting_hook, monkeypatch, capsys, path):
+    # The redirect turns the POST into a GET without a body, and the page it
+    # ends on answers 200.
+    base, arrived = redirecting_hook
+    monkeypatch.setattr(backup, "WEBHOOK_URL", f"{base}/{path}")
+    backup.notify(False, "boom", new_run())
+    assert ("POST", b"UCG backup FAILED: boom") not in arrived
+    events = run_logs(capsys)
+    assert [e["event"] for e in events] == ["webhook_rejected"]
+    assert events[0]["problem"].startswith(f"HTTP {path[:3]}") and events[0]["target"] == f"{base}/..."
+
+
+@pytest.mark.parametrize("path", ["307", "308"])
+def test_a_redirect_that_keeps_the_message_still_works(redirecting_hook, monkeypatch, capsys, path):
+    base, arrived = redirecting_hook
+    monkeypatch.setattr(backup, "WEBHOOK_URL", f"{base}/{path}")
+    backup.notify(False, "boom", new_run())
+    assert arrived == [("POST", b"UCG backup FAILED: boom")]
+    assert run_logs(capsys) == []
+
+
+HC_UUID = "https://hc-ping.com/0b7e8a52-6d0c-4a55-9d61-3f1c2a4b5d6e"
+HC_SLUG = "https://hc-ping.com/abcdefghij-ABCDEFGH_12/ucg-backup"
+
+
+@pytest.mark.parametrize("url,failed_url", [
+    (HC_UUID, HC_UUID + "/fail"),
+    (HC_UUID + "/", HC_UUID + "/fail"),
+    (HC_SLUG + "?create=1", HC_SLUG + "/fail?create=1"),
+    # An address that already names a signal stays as it is.
+    (HC_UUID + "/fail", HC_UUID + "/fail"),
+    (HC_UUID + "/log", HC_UUID + "/log"),
+    # So does every other receiver.
+    ("https://ntfy.sh/some-topic", "https://ntfy.sh/some-topic"),
+    ("https://hook.example/0b7e8a52-6d0c-4a55-9d61-3f1c2a4b5d6e", "https://hook.example/0b7e8a52-6d0c-4a55-9d61-3f1c2a4b5d6e"),
+])
+def test_a_failed_run_is_a_failure_for_healthchecks_io(monkeypatch, url, failed_url):
+    # Healthchecks.io takes any POST to the ping address as a success.
+    urls = []
+    monkeypatch.setattr(backup, "WEBHOOK_URL", url)
+    monkeypatch.setattr(requests, "post", lambda url, **kw: urls.append(url) or FakeResponse())
+    backup.notify(False, "x", new_run())
+    backup.notify(True, "x", new_run())
+    assert urls == [failed_url, url]
 
 
 def test_main_requires_credentials(settings, monkeypatch):
@@ -440,9 +523,11 @@ def test_network_backup_can_be_switched_off_for_a_console_without_the_network_ap
 
 def test_a_console_without_the_network_app_points_to_network_backup_false(settings, monkeypatch):
     monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=404))
+    run = new_run()
     with pytest.raises(RuntimeError, match=r"not found \(404\).*UCG_SITE.*NETWORK_BACKUP=false"):
-        backup.main(new_run())
-    assert not list(settings.iterdir())
+        backup.main(run)
+    # Only what such a console does have is saved.
+    assert [f.name for f in settings.iterdir()] == [run["system_filename"]]
 
 
 def test_main_rejects_both_backups_switched_off(settings, monkeypatch):
@@ -461,6 +546,72 @@ def test_a_rejected_system_backup_without_network_backup_says_nothing_was_saved(
     with pytest.raises(RuntimeError, match=r"rejected \(403\).*Nothing was saved in this run\.$"):
         backup.main(new_run())
     assert not list(settings.iterdir())
+
+
+def test_a_failed_network_backup_does_not_stop_the_system_backup(settings, monkeypatch, capsys):
+    session = FakeSession(backup_status=500)
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    run = new_run()
+    with pytest.raises(requests.HTTPError, match="HTTP 500"):
+        backup.main(run)
+    assert run["filename"] is None
+    assert (settings / run["system_filename"]).read_bytes() == SYSTEM_DATA
+    assert "network_backup_failed" in [e["event"] for e in run_logs(capsys)]
+    assert session.calls[-1] == ("POST", "https://192.0.2.1/api/auth/logout")
+
+
+def test_both_errors_are_named_when_both_backups_fail(settings, monkeypatch):
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=500, system_status=403))
+    with pytest.raises(RuntimeError, match=r"^Network backup: HTTP 500\. System backup: System backup download rejected \(403\)"):
+        backup.main(new_run())
+
+
+def test_a_timeout_in_the_network_backup_does_not_start_the_system_backup(settings, monkeypatch):
+    # The deadline fires once: whatever came after it would run without one.
+    session = FakeSession()
+
+    def expire(*args):
+        raise backup.RunTimeout("too long")
+
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    monkeypatch.setattr(backup, "save_backup", expire)
+    with pytest.raises(backup.RunTimeout):
+        backup.main(new_run())
+    assert not [c for c in session.calls if c[0] == "GET"]
+
+
+def test_old_network_backups_expire_while_the_system_backup_fails(settings, monkeypatch):
+    # Only the kind that was saved: the last good system backups, however
+    # many, are not touched while no new ones arrive.
+    networks = [good_backup(settings, f"ucg-backup-2020010{i}-000000.unf", 40 + i) for i in range(1, 6)]
+    systems = [good_backup(settings, f"ucg-system-backup-2020010{i}-000000.unifi", 40 + i) for i in range(1, 6)]
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(system_status=403))
+    run = new_run()
+    with pytest.raises(RuntimeError, match="System backup download rejected"):
+        backup.main(run)
+    # The new one and the two newest old ones.
+    assert [f.exists() for f in networks] == [True, True, False, False, False]
+    assert all(f.exists() for f in systems)
+    assert (run["backups_kept"], run["system_backups_kept"]) == (backup.KEEP_NEWEST, 5)
+
+
+def test_old_system_backups_expire_while_the_network_backup_fails(settings, monkeypatch):
+    networks = [good_backup(settings, f"ucg-backup-2020010{i}-000000.unf", 40 + i) for i in range(1, 6)]
+    systems = [good_backup(settings, f"ucg-system-backup-2020010{i}-000000.unifi", 40 + i) for i in range(1, 6)]
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=500))
+    with pytest.raises(requests.HTTPError):
+        backup.main(new_run())
+    assert all(f.exists() for f in networks)
+    assert [f.exists() for f in systems] == [True, True, False, False, False]
+
+
+def test_nothing_expires_when_nothing_was_saved(settings, monkeypatch):
+    files = [good_backup(settings, f"ucg-backup-2020010{i}-000000.unf", 40 + i) for i in range(1, 6)]
+    files += [good_backup(settings, f"ucg-system-backup-2020010{i}-000000.unifi", 40 + i) for i in range(1, 6)]
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=500, system_status=403))
+    with pytest.raises(RuntimeError):
+        backup.main(new_run())
+    assert all(f.exists() for f in files)
 
 
 @pytest.mark.parametrize("status,hint", [(403, "full rights on the console"), (401, "full rights"), (404, "too old")])
@@ -625,6 +776,7 @@ def test_download_path_variants(settings, monkeypatch, path, url):
 def test_a_download_url_that_is_not_a_path_on_the_console_is_refused(settings, monkeypatch, answer):
     session = FakeSession(backup_json={"data": [{"url": answer}]})
     monkeypatch.setattr(requests, "Session", lambda: session)
+    monkeypatch.setattr(backup, "SYSTEM_BACKUP", False)  # its download is a GET of its own
     with pytest.raises(RuntimeError, match="download URL|no download URL"):
         backup.main(new_run())
     # Nothing was fetched from anywhere, and the session was closed.
@@ -701,6 +853,11 @@ def import_with_env(**env):
 def test_blanks_around_the_host_are_trimmed_like_the_init_step_does():
     assert import_with_env(UCG_HOST="  192.0.2.1:8443 ", UCG_SITE=" default ", WEBHOOK_URL=" https://h.example/x ") == \
         "('192.0.2.1:8443', 'default', 'https://h.example/x', 1800)"
+
+
+@pytest.mark.parametrize("value,days", [("", 30), ("   ", 30), (" 7 ", 7), ("0", 0)])
+def test_a_blank_retention_is_the_default_like_in_the_init_step(value, days):
+    assert console_settings(RETENTION_DAYS=value)["RETENTION_DAYS"] == days
 
 
 @pytest.mark.parametrize("value", ["0", "-5", "abc", "1.5"])
@@ -990,6 +1147,74 @@ def test_the_pinned_adapter_refuses_another_certificate_on_every_connection(tls_
     session.verify = False
     session.mount("https://", backup.PinnedAdapter())
     assert session.get(backup.BASE + "/api/backup/download", timeout=5).status_code == 200
+
+
+@pytest.fixture
+def spy_proxy():
+    """An HTTP proxy that takes every connection's first bytes and answers 502."""
+    import socketserver
+
+    seen = []
+
+    class Proxy(socketserver.BaseRequestHandler):
+        def handle(self):
+            seen.append(self.request.recv(1024))
+            self.request.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", seen
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("name", ["HTTPS_PROXY", "https_proxy", "ALL_PROXY"])
+@pytest.mark.parametrize("pinned", [True, False])
+def test_the_console_is_never_reached_through_a_proxy(tls_console, spy_proxy, monkeypatch, name, pinned):
+    # The connections of a proxy are not made by the pinned adapter's pool, and
+    # whoever runs the proxy could answer in the console's place.
+    fingerprint, folder = tls_console
+    url, seen = spy_proxy
+    for other in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv(name, url)
+    monkeypatch.setattr(backup, "VERIFY_SSL", False)
+    monkeypatch.setattr(backup, "CERT_SHA256", fingerprint if pinned else "")
+    backup.main(new_run())
+    assert seen == []
+    assert len(list(folder.glob("ucg-*"))) == 2
+
+
+def test_the_pinned_adapter_also_pins_connections_through_a_proxy(monkeypatch):
+    monkeypatch.setattr(backup, "CERT_SHA256", "cd" * 32)
+    manager = backup.PinnedAdapter().proxy_manager_for("http://192.0.2.9:3128")
+    assert manager.connection_pool_kw["assert_fingerprint"] == "cd" * 32
+
+
+@pytest.mark.parametrize("name", ["REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"])
+def test_a_ca_bundle_in_the_environment_does_not_overrule_verify_ssl_false(tls_console, monkeypatch, name):
+    import certifi
+
+    fingerprint, folder = tls_console
+    monkeypatch.setenv(name, certifi.where())
+    monkeypatch.setattr(backup, "VERIFY_SSL", False)
+    backup.main(new_run())
+    assert len(list(folder.glob("ucg-*"))) == 2
+
+
+@pytest.mark.parametrize("env,verify", [
+    ({}, True), ({"REQUESTS_CA_BUNDLE": "/r.pem", "CURL_CA_BUNDLE": "/c.pem"}, "/r.pem"), ({"CURL_CA_BUNDLE": "/c.pem"}, "/c.pem"),
+])
+def test_verify_ssl_true_still_uses_a_ca_bundle_from_the_environment(settings, monkeypatch, env, verify):
+    for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    session = FakeSession()
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    monkeypatch.setattr(backup, "VERIFY_SSL", True)
+    backup.main(new_run())
+    assert session.verify == verify and session.trust_env is False
 
 
 def test_a_pin_mismatch_is_logged_as_certificate_mismatch(tls_console):

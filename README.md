@@ -42,6 +42,7 @@ Built on linuxserver.io's Alpine base image, with the usual `PUID`, `PGID`,
 * [Environment variables](#environment-variables)
 * [Several consoles](#several-consoles)
 * [Webhook notifications](#webhook-notifications)
+  * [Healthchecks.io](#healthchecksio)
   * [Home Assistant](#home-assistant)
 * [Volumes / paths](#volumes--paths)
 * [Upgrading](#upgrading)
@@ -66,13 +67,15 @@ at container start via `RUN_ON_START`) the container:
    `NETWORK_BACKUP=false` skips steps 2 and 3.
 4. Downloads the console's system backup (`/api/backup/download`) and
    saves it as `ucg-system-backup-<timestamp>.unifi`, with the same check.
-   If the console refuses it, the run fails, and the Network backup from
-   step 3 stays. `SYSTEM_BACKUP=false` skips this step.
+   `SYSTEM_BACKUP=false` skips this step. The two backups don't depend on
+   each other: when one of them fails, the other one is still saved, and
+   the run counts as failed.
 5. Logs out again, also when a step failed.
 6. Deletes local backups older than `RETENTION_DAYS` (never the newest
    three of each kind, however old: if the console fails for weeks, the
-   last good backups stay), and optionally posts a notification to
-   `WEBHOOK_URL`.
+   last good backups stay). When one of the two backups failed, only old
+   files of the other kind are deleted; when nothing was saved, none are.
+   Then it optionally posts a notification to `WEBHOOK_URL`.
 
 Only one backup runs at a time: a run that starts while another one is
 still going (the start-up run, a manual one) is skipped with a warning.
@@ -268,7 +271,7 @@ with it set.
 | `WEBHOOK_FORMAT` | | `text` | `text` for a plain-text body, `json` for structured fields (Home Assistant); anything else stops the container |
 | `UCG_HOST_2`, `UCG_USERNAME_2`, `UCG_PASSWORD_2`, ... | | – | A second console (`_3` a third one, and so on), with its own `UCG_NAME_2`, `UCG_SITE_2`, `NETWORK_BACKUP_2`, `SYSTEM_BACKUP_2`, `VERIFY_SSL_2` and `UCG_CERT_SHA256_2`. See [Several consoles](#several-consoles) |
 | `PUID` / `PGID` | | `911` | User and group ID of the backup files, see [Parameters](#parameters) |
-| `UMASK` | | `022` | Umask of the backup files |
+| `UMASK` | | `022` | Umask of the backup files, an octal number; anything else stops the container |
 | `TZ` | | `UTC` | Timezone for the schedule and log timestamps |
 
 ## Several consoles
@@ -328,7 +331,7 @@ and with `NOTIFY_ON_SUCCESS=true` also after a successful one.
 
 * `text` (default): `UCG backup OK: <filenames>` or
   `UCG backup FAILED: <error>` as a plain-text body. Works with ntfy.sh and
-  Healthchecks.io.
+  [Healthchecks.io](#healthchecksio).
 * `json`: an `application/json` body with a fixed set of fields.
   Use this for Home Assistant: its webhook trigger only parses JSON and
   form bodies and silently drops a plain-text one.
@@ -371,12 +374,33 @@ and with `NOTIFY_ON_SUCCESS=true` also after a successful one.
 | `version` | Container version |
 
 Every key is always present; values that aren't known (e.g. `filename`
-when the login failed) are `null`.
+when the login failed) are `null`. When only one of the two backups failed,
+`status` is `failed` and the fields of the saved one are filled in.
 
 A failing webhook never fails the backup run: connection errors and
 `5xx` answers are retried twice (after 2 s and 5 s), then the run carries
-on. Logs only ever show the scheme and host of `WEBHOOK_URL`, since its
+on. `WEBHOOK_URL` must be the final address: a redirect with `301`, `302` or
+`303` (often from `http://` to `https://`) drops the message, which is
+logged as `webhook_rejected`. Logs only ever show the scheme and host of `WEBHOOK_URL`, since its
 path usually is the secret (HA webhook id, ntfy topic, Healthchecks UUID).
+
+### Healthchecks.io
+
+Set `WEBHOOK_URL` to the ping URL of the check
+(`https://hc-ping.com/<uuid>` or `https://hc-ping.com/<ping-key>/<slug>`),
+and `NOTIFY_ON_SUCCESS=true`: the check needs a ping after every good run to
+stay up. A failed run is sent to the same address with `/fail` at the end,
+because Healthchecks.io counts every other request as a success. The error
+is in the body of the ping.
+
+This only works for the hosted service at `hc-ping.com`. A self-hosted
+Healthchecks gets the same address for both, so it counts a failed run as a
+success. Leave `NOTIFY_ON_SUCCESS` at `false` there and end `WEBHOOK_URL` in
+`/fail`: the check then goes down after a failed run, and stays down until
+it gets a ping at its normal address.
+
+With [several consoles](#several-consoles), all of them ping the same check,
+and the last one decides its state.
 
 ### Home Assistant
 
@@ -429,8 +453,9 @@ console has a folder of its own:
 `/backups` is the only volume; the container keeps no other state. Its
 crontab is rebuilt from `CRON_SCHEDULE` at every start. If the host folder
 for `/backups` doesn't exist yet or belongs to root, the container hands
-it to `PUID:PGID` at start (not recursively); a folder that already
-belongs to someone else is left alone.
+it to `PUID:PGID` at start (not recursively), and does the same with the
+consoles' own folders; a folder that already belongs to someone else is left
+alone.
 
 ## Upgrading
 
@@ -468,6 +493,10 @@ belongs to someone else is left alone.
   see [Pinning the console's certificate](#pinning-the-consoles-certificate).
   The pin replaces the certificate-authority and host-name checks: a
   certificate renewed on the console needs the new fingerprint here.
+* The console is always reached directly: `HTTPS_PROXY`, `HTTP_PROXY` and
+  `ALL_PROXY` only apply to the webhook. `REQUESTS_CA_BUNDLE` (a CA file to
+  check the console's certificate against) only counts with
+  `VERIFY_SSL=true`.
 * Use a dedicated local admin account scoped to what backups need. Don't
   reuse your primary login.
 * The backup files hold the console's whole configuration. With the

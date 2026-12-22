@@ -116,6 +116,14 @@ if [[ -n ${value} ]] && { [[ ! ${value} =~ ^[0-9]+$ ]] || (( 10#${value} < 1 ));
     failed=1
 fi
 
+# bash ignores a umask it can't read, and the backups would be readable by
+# everyone.
+value=$(ucg_trimmed UMASK)
+if [[ -n ${value} && ! ${value} =~ ^0?[0-7]{1,3}$ ]]; then
+    ucg_say "ERROR: UMASK must be an octal number such as 022 or 077, got '${value}'" >&2
+    failed=1
+fi
+
 value=$(ucg_trimmed LOG_LEVEL)
 if [[ -n ${value} && ! ${value^^} =~ ^(DEBUG|INFO|WARNING|ERROR)$ ]]; then
     ucg_say "ERROR: LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got '${value}'" >&2
@@ -212,13 +220,23 @@ mkdir -p "${BACKUP_DIR}"
 # backups leave there. UMASK comes from the environment: the base image
 # applies it to services only, not to this step. One that already belongs to
 # someone else is left as it is, owner and mode. Not recursive: a large
-# backup folder would make every start slow.
-if [[ $(stat -c %u "${BACKUP_DIR}") == 0 ]]; then
-    lsiown abc:abc "${BACKUP_DIR}"
-    MASK=${UMASK:-022}
-    [[ ${MASK} =~ ^[0-7]{1,4}$ ]] || MASK=022
-    chmod "$(printf '%o' $(( 0777 & ~0${MASK} )))" "${BACKUP_DIR}"
-fi
+# backup folder would make every start slow. The same goes for the consoles'
+# own folders, if they exist. Those lie in a folder abc can write to, so a
+# link there is not followed.
+hand_over() {
+    local dir=$1 mask
+    mask=$(ucg_trimmed UMASK)
+    [[ $(stat -c %u "${dir}") == 0 ]] || return 0
+    lsiown abc:abc "${dir}"
+    chmod "$(printf '%o' $(( 0777 & ~0${mask:-022} )))" "${dir}"
+}
+hand_over "${BACKUP_DIR}"
+for n in "${consoles[@]}"; do
+    folder=$(ucg_folder "${n}")
+    if [[ -n ${folder} && -d ${BACKUP_DIR}/${folder} && ! -L ${BACKUP_DIR}/${folder} ]]; then
+        hand_over "${BACKUP_DIR}/${folder}"
+    fi
+done
 
 # The job runs from root's crontab so its output reaches the container log
 # (/proc/1/fd is root-only); the wrapper drops to abc before running Python.

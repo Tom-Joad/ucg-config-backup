@@ -57,7 +57,7 @@ def getaddrinfo_with_fallback(host, port, family=0, type=0, proto=0, flags=0):  
 getaddrinfo_with_fallback.original = _getaddrinfo
 socket.getaddrinfo = getaddrinfo_with_fallback
 
-VERSION = "2.6.15"
+VERSION = "2.7.0"
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -113,7 +113,7 @@ def read_bool(name, default):
 VERIFY_SSL = read_bool(var("VERIFY_SSL"), "false")
 BACKUP_DIR = pathlib.Path(os.environ.get("LOCAL_BACKUP_DIR", "/backups")) / NAME
 try:
-    RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "30"))
+    RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "").strip() or "30")
 except ValueError:
     RETENTION_DAYS = None  # rejected in main(), so the failure goes out via the webhook
 if RETENTION_DAYS is not None and RETENTION_DAYS < 0:
@@ -160,6 +160,11 @@ INVALID_URL_ERRORS = (
     requests.exceptions.InvalidURL,
 )
 
+# The ping address of a check on Healthchecks.io: its UUID, or the ping key of
+# the project and the name of the check. Without a signal like /fail behind it.
+HEALTHCHECKS_HOST = "hc-ping.com"
+HEALTHCHECKS_PATH_RE = re.compile(r"/([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]+)")
+
 # A run killed half-way (SIGKILL, a container stop) leaves its hidden
 # .partial file behind. Older ones than this can't belong to a running backup.
 PARTIAL_MAX_AGE_S = 3600
@@ -171,6 +176,10 @@ MIN_BACKUP_BYTES = 1024
 # are: a console that answers with errors for a while must not make the
 # last good backups expire.
 KEEP_NEWEST = 3
+
+# The saved files of each kind, below BACKUP_DIR.
+NETWORK_FILES = "ucg-backup-*.unf"
+SYSTEM_FILES = "ucg-system-backup-*"
 
 # What a console sends instead of a backup when something is off (a login
 # page, an error object). A .unf file is encrypted binary.
@@ -193,6 +202,14 @@ class CertificateMismatch(RuntimeError):
     """The console presents another certificate than the pinned one; logged as `certificate_mismatch`."""
 
 
+class RunTimeout(RuntimeError):
+    """The run took longer than RUN_TIMEOUT."""
+
+
+def error_text(exc):
+    return str(exc) or type(exc).__name__
+
+
 def log(event, level="INFO", always=False, **fields):
     # One JSON object per line, the log format of the Python apps here:
     # `ts` in local time with its offset (UTC prints as Z), `level`, `event`,
@@ -209,6 +226,16 @@ def redact_url(url):
     # Healthchecks UUID), so only scheme and host ever reach the log.
     parts = urllib.parse.urlsplit(url)
     return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}/..."
+
+
+def webhook_url(ok):
+    # Healthchecks.io takes any request to a check's ping address as a
+    # success, whatever the body says; a failure has to go to .../fail.
+    parts = urllib.parse.urlsplit(WEBHOOK_URL)
+    path = parts.path.rstrip("/")
+    if ok or parts.hostname != HEALTHCHECKS_HOST or not HEALTHCHECKS_PATH_RE.fullmatch(path):
+        return WEBHOOK_URL
+    return urllib.parse.urlunsplit(parts._replace(path=f"{path}/fail"))
 
 
 def build_payload(ok, message, run):
@@ -248,13 +275,14 @@ def notify(ok, message, run):
         label = f" [{run['console']}]" if MULTI and run["console"] else ""
         body = {"data": f"UCG backup {'OK' if ok else 'FAILED'}{label}: {message}".encode()}
 
-    target = redact_url(WEBHOOK_URL)
+    url = webhook_url(ok)
+    target = redact_url(url)
     for attempt in range(len(WEBHOOK_RETRY_DELAYS) + 1):
         # A failing webhook must never fail the backup run, hence the broad
         # catch. Only the exception type is logged: requests puts the full
         # URL (and with it the secret) into its messages.
         try:
-            resp = requests.post(WEBHOOK_URL, timeout=10, **body)
+            resp = requests.post(url, timeout=10, **body)
         except INVALID_URL_ERRORS as exc:
             # A URL without a scheme can never work; retrying only delays the run.
             log("webhook_url_invalid", "WARNING", error=type(exc).__name__)
@@ -262,7 +290,15 @@ def notify(ok, message, run):
         except Exception as exc:  # noqa: BLE001
             problem = type(exc).__name__
         else:
-            if resp.ok:
+            if resp.history and resp.request.method != "POST":
+                # A 301, 302 or 303 turns the POST into a GET without the
+                # message, whatever the answer to that is. (307 and 308 keep it.)
+                log("webhook_rejected", "WARNING", target=target, problem=(
+                    f"HTTP {resp.history[0].status_code} redirect, the message was not delivered; "
+                    "set WEBHOOK_URL to the final address"
+                ))
+                return
+            if resp.status_code < 300:
                 return
             problem = f"HTTP {resp.status_code}"
             if resp.status_code < 500:
@@ -309,7 +345,7 @@ def start_deadline(seconds):
     # SIGALRM interrupts a blocked read, which a requests timeout does not
     # (it is per wait, so a trickling download never trips it).
     def expired(signum, frame):
-        raise RuntimeError(
+        raise RunTimeout(
             f"The run took longer than RUN_TIMEOUT ({seconds} s) and was stopped. "
             "Is the console answering slowly, or the download stuck?"
         )
@@ -342,6 +378,10 @@ class PinnedAdapter(requests.adapters.HTTPAdapter):
     # (urllib3 compares the SHA-256 after the handshake).
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, assert_fingerprint=CERT_SHA256, **kwargs)
+
+    # Connections through a proxy come from a pool of their own.
+    def proxy_manager_for(self, proxy, **proxy_kwargs):
+        return super().proxy_manager_for(proxy, assert_fingerprint=CERT_SHA256, **proxy_kwargs)
 
 
 def check_console_certificate(session):
@@ -404,26 +444,50 @@ def main(run):
     start_deadline(RUN_TIMEOUT)
 
     session = requests.Session()
-    session.verify = VERIFY_SSL
+    # Nothing from the environment: the login must not go through a proxy
+    # (HTTPS_PROXY, ALL_PROXY) that could answer in the console's place, and
+    # requests would let REQUESTS_CA_BUNDLE overrule VERIFY_SSL=false. With
+    # VERIFY_SSL=true such a CA bundle is still the one to check against.
+    session.trust_env = False
+    session.verify = VERIFY_SSL and (os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or True)
     check_console_certificate(session)
 
     log("login", "DEBUG", host=HOST, user=USERNAME)
     login(session)
     # Logged out on every path, so a failed run leaves no session open on
     # the console.
+    network_error = system_error = None
     try:
         if NETWORK_BACKUP:
-            save_backup(session, run)
-        if SYSTEM_BACKUP:
-            save_system_backup(session, run)
+            try:
+                save_backup(session, run)
+            except Exception as exc:  # noqa: BLE001 - raised again below, the system backup doesn't depend on it
+                network_error = exc
+        # The deadline fires only once, so nothing more is requested after it.
+        if SYSTEM_BACKUP and not isinstance(network_error, RunTimeout):
+            if network_error:
+                log("network_backup_failed", "WARNING", error=error_text(network_error))
+            try:
+                save_system_backup(session, run)
+            except Exception as exc:  # noqa: BLE001 - raised again below, after the retention
+                system_error = exc
     finally:
         logout(session)
 
-    try:
-        apply_retention(run)
-    except OSError as exc:  # e.g. the folder can't be listed
-        run["retention_warnings"] = run.get("retention_warnings", 0) + 1  # the listing itself failed
-        log("retention_failed", "WARNING", error=str(exc))
+    # Also when one of the two failed, or the other kind would pile up for as
+    # long as that lasts. A kind that failed is left alone: its old backups
+    # are the last good ones.
+    if run["filename"] or run["system_filename"]:
+        failed = {kind for kind, error in ((NETWORK_FILES, network_error), (SYSTEM_FILES, system_error)) if error}
+        try:
+            apply_retention(run, skip=failed)
+        except OSError as exc:  # e.g. the folder can't be listed
+            run["retention_warnings"] = run.get("retention_warnings", 0) + 1  # the listing itself failed
+            log("retention_failed", "WARNING", error=str(exc))
+    if network_error and system_error:
+        raise RuntimeError(f"Network backup: {error_text(network_error).rstrip('.')}. System backup: {error_text(system_error)}") from system_error
+    if network_error or system_error:
+        raise network_error or system_error
     log("backup_completed", filename=run["filename"], system_filename=run["system_filename"])
 
 
@@ -542,8 +606,7 @@ def system_backup_suffix(resp):
 
 def save_system_backup(session, run):
     # The "Download Backup" button of the console itself ("Backup for All
-    # Applications and Settings"). The Network backup above, if any, is
-    # already saved when this fails.
+    # Applications and Settings"). It doesn't depend on the Network backup.
     log("system_download_started", "DEBUG")
     dl = session.get(f"{BASE}/api/backup/download", timeout=SYSTEM_BACKUP_TIMEOUT)
     if dl.status_code in (401, 403, 404):
@@ -669,7 +732,8 @@ def files_to_expire(pattern):
     return [f for _, _, f in entries if f not in protected]
 
 
-def apply_retention(run):
+def apply_retention(run, skip=()):
+    # skip: the kinds (NETWORK_FILES, SYSTEM_FILES) whose backups all stay.
     now = time.time()
     run["retention_warnings"] = 0
     for pattern in (".ucg-backup-*.unf.partial", ".ucg-system-backup-*.partial"):
@@ -681,14 +745,14 @@ def apply_retention(run):
         cutoff = now - RETENTION_DAYS * 86400
         sizes = [
             expire(f, cutoff, run)
-            for pattern in ("ucg-backup-*.unf", "ucg-system-backup-*")
+            for pattern in (NETWORK_FILES, SYSTEM_FILES) if pattern not in skip
             for f in files_to_expire(pattern)
         ]
         sizes = [size for size in sizes if size is not None]
         if sizes:
             log("retention_done", removed=len(sizes), older_than_days=RETENTION_DAYS, freed_bytes=sum(sizes))
-    run["backups_kept"] = sum(1 for f in BACKUP_DIR.glob("ucg-backup-*.unf") if os.path.isfile(f))
-    run["system_backups_kept"] = sum(1 for f in BACKUP_DIR.glob("ucg-system-backup-*") if os.path.isfile(f))
+    run["backups_kept"] = sum(1 for f in BACKUP_DIR.glob(NETWORK_FILES) if os.path.isfile(f))
+    run["system_backups_kept"] = sum(1 for f in BACKUP_DIR.glob(SYSTEM_FILES) if os.path.isfile(f))
 
 
 def success_message(run):
@@ -728,7 +792,7 @@ if __name__ == "__main__":
         finally:
             signal.alarm(0)  # the deadline is for the backup, not for the webhook after it
     except Exception as exc:  # noqa: BLE001 - top-level guard, must always notify+exit non-zero
-        message = str(exc) or type(exc).__name__
+        message = error_text(exc)
         event = {ConfigError: "config_invalid", CertificateMismatch: "certificate_mismatch"}.get(type(exc), "run_failed")
         log(event, "ERROR", error=message)
         notify(False, message, run)
