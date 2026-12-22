@@ -5,6 +5,38 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [2.7.0] - 2026-12-22
+
+### Security
+- The console is reached directly, whatever `HTTPS_PROXY` or `ALL_PROXY` say.
+  With a proxy set, the login went through it without the check of
+  `UCG_CERT_SHA256`, so the console's password could have reached another
+  host. Webhooks still use the proxy.
+- A `UMASK` that isn't an octal number stops the container at start. It was
+  ignored, and the backups were readable for every user of the host.
+
+### Fixed
+- A failed run turns a Healthchecks.io check (`hc-ping.com`) red: it is sent
+  to the check's `/fail` address. Before, it counted as a success. Other
+  receivers get the same requests as before.
+- A webhook message lost to a `301`, `302` or `303` redirect is logged as
+  `webhook_rejected`.
+- A console's own folder below `/backups` that belongs to root is handed to
+  `PUID:PGID` at start.
+- A blank `RETENTION_DAYS` means the default of 30 days instead of failing
+  every backup.
+- `RUN_TIMEOUT` with blanks around it or a leading zero no longer ends a run
+  too early and without a message.
+- `VERIFY_SSL=false` works with `REQUESTS_CA_BUNDLE` or `CURL_CA_BUNDLE` set.
+
+### Changed
+- The Network backup and the system backup no longer depend on each other.
+  When one fails, the other is still saved; the run still counts as failed,
+  and the webhook's JSON body carries the fields of the saved file.
+- `RETENTION_DAYS` applies to the kind of backup that was saved, even if the
+  other one failed. Old files of the kind that failed are kept, and so are the
+  newest three of each kind.
+
 ## [2.6.15] - 2026-12-21
 
 ### Changed

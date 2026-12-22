@@ -57,7 +57,7 @@ def getaddrinfo_with_fallback(host, port, family=0, type=0, proto=0, flags=0):  
 getaddrinfo_with_fallback.original = _getaddrinfo
 socket.getaddrinfo = getaddrinfo_with_fallback
 
-VERSION = "2.6.15"
+VERSION = "2.7.0"
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
