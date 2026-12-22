@@ -160,6 +160,11 @@ INVALID_URL_ERRORS = (
     requests.exceptions.InvalidURL,
 )
 
+# The ping address of a check on Healthchecks.io: its UUID, or the ping key of
+# the project and the name of the check. Without a signal like /fail behind it.
+HEALTHCHECKS_HOST = "hc-ping.com"
+HEALTHCHECKS_PATH_RE = re.compile(r"/([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]+)")
+
 # A run killed half-way (SIGKILL, a container stop) leaves its hidden
 # .partial file behind. Older ones than this can't belong to a running backup.
 PARTIAL_MAX_AGE_S = 3600
@@ -211,6 +216,16 @@ def redact_url(url):
     return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}/..."
 
 
+def webhook_url(ok):
+    # Healthchecks.io takes any request to a check's ping address as a
+    # success, whatever the body says; a failure has to go to .../fail.
+    parts = urllib.parse.urlsplit(WEBHOOK_URL)
+    path = parts.path.rstrip("/")
+    if ok or parts.hostname != HEALTHCHECKS_HOST or not HEALTHCHECKS_PATH_RE.fullmatch(path):
+        return WEBHOOK_URL
+    return urllib.parse.urlunsplit(parts._replace(path=f"{path}/fail"))
+
+
 def build_payload(ok, message, run):
     # Every key is always present (null when unknown): Home Assistant
     # templates turn a missing key into `undefined`, but can handle null.
@@ -248,13 +263,14 @@ def notify(ok, message, run):
         label = f" [{run['console']}]" if MULTI and run["console"] else ""
         body = {"data": f"UCG backup {'OK' if ok else 'FAILED'}{label}: {message}".encode()}
 
-    target = redact_url(WEBHOOK_URL)
+    url = webhook_url(ok)
+    target = redact_url(url)
     for attempt in range(len(WEBHOOK_RETRY_DELAYS) + 1):
         # A failing webhook must never fail the backup run, hence the broad
         # catch. Only the exception type is logged: requests puts the full
         # URL (and with it the secret) into its messages.
         try:
-            resp = requests.post(WEBHOOK_URL, timeout=10, **body)
+            resp = requests.post(url, timeout=10, **body)
         except INVALID_URL_ERRORS as exc:
             # A URL without a scheme can never work; retrying only delays the run.
             log("webhook_url_invalid", "WARNING", error=type(exc).__name__)

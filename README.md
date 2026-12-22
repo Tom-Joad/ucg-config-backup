@@ -42,6 +42,7 @@ Built on linuxserver.io's Alpine base image, with the usual `PUID`, `PGID`,
 * [Environment variables](#environment-variables)
 * [Several consoles](#several-consoles)
 * [Webhook notifications](#webhook-notifications)
+  * [Healthchecks.io](#healthchecksio)
   * [Home Assistant](#home-assistant)
 * [Volumes / paths](#volumes--paths)
 * [Upgrading](#upgrading)
@@ -328,7 +329,7 @@ and with `NOTIFY_ON_SUCCESS=true` also after a successful one.
 
 * `text` (default): `UCG backup OK: <filenames>` or
   `UCG backup FAILED: <error>` as a plain-text body. Works with ntfy.sh and
-  Healthchecks.io.
+  [Healthchecks.io](#healthchecksio).
 * `json`: an `application/json` body with a fixed set of fields.
   Use this for Home Assistant: its webhook trigger only parses JSON and
   form bodies and silently drops a plain-text one.
@@ -377,6 +378,24 @@ A failing webhook never fails the backup run: connection errors and
 `5xx` answers are retried twice (after 2 s and 5 s), then the run carries
 on. Logs only ever show the scheme and host of `WEBHOOK_URL`, since its
 path usually is the secret (HA webhook id, ntfy topic, Healthchecks UUID).
+
+### Healthchecks.io
+
+Set `WEBHOOK_URL` to the ping URL of the check
+(`https://hc-ping.com/<uuid>` or `https://hc-ping.com/<ping-key>/<slug>`),
+and `NOTIFY_ON_SUCCESS=true`: the check needs a ping after every good run to
+stay up. A failed run is sent to the same address with `/fail` at the end,
+because Healthchecks.io counts every other request as a success. The error
+is in the body of the ping.
+
+This only works for the hosted service at `hc-ping.com`. A self-hosted
+Healthchecks gets the same address for both, so it counts a failed run as a
+success. Leave `NOTIFY_ON_SUCCESS` at `false` there and end `WEBHOOK_URL` in
+`/fail`: the check then goes down after a failed run, and stays down until
+it gets a ping at its normal address.
+
+With [several consoles](#several-consoles), all of them ping the same check,
+and the last one decides its state.
 
 ### Home Assistant
 

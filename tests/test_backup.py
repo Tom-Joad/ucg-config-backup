@@ -165,6 +165,31 @@ def test_notify_does_not_retry_on_4xx(monkeypatch):
     assert len(calls) == 1
 
 
+HC_UUID = "https://hc-ping.com/0b7e8a52-6d0c-4a55-9d61-3f1c2a4b5d6e"
+HC_SLUG = "https://hc-ping.com/abcdefghij-ABCDEFGH_12/ucg-backup"
+
+
+@pytest.mark.parametrize("url,failed_url", [
+    (HC_UUID, HC_UUID + "/fail"),
+    (HC_UUID + "/", HC_UUID + "/fail"),
+    (HC_SLUG + "?create=1", HC_SLUG + "/fail?create=1"),
+    # An address that already names a signal stays as it is.
+    (HC_UUID + "/fail", HC_UUID + "/fail"),
+    (HC_UUID + "/log", HC_UUID + "/log"),
+    # So does every other receiver.
+    ("https://ntfy.sh/some-topic", "https://ntfy.sh/some-topic"),
+    ("https://hook.example/0b7e8a52-6d0c-4a55-9d61-3f1c2a4b5d6e", "https://hook.example/0b7e8a52-6d0c-4a55-9d61-3f1c2a4b5d6e"),
+])
+def test_a_failed_run_is_a_failure_for_healthchecks_io(monkeypatch, url, failed_url):
+    # Healthchecks.io takes any POST to the ping address as a success.
+    urls = []
+    monkeypatch.setattr(backup, "WEBHOOK_URL", url)
+    monkeypatch.setattr(requests, "post", lambda url, **kw: urls.append(url) or FakeResponse())
+    backup.notify(False, "x", new_run())
+    backup.notify(True, "x", new_run())
+    assert urls == [failed_url, url]
+
+
 def test_main_requires_credentials(settings, monkeypatch):
     monkeypatch.delenv("UCG_PASSWORD")
     with pytest.raises(RuntimeError, match="UCG_PASSWORD"):
