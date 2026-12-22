@@ -523,9 +523,11 @@ def test_network_backup_can_be_switched_off_for_a_console_without_the_network_ap
 
 def test_a_console_without_the_network_app_points_to_network_backup_false(settings, monkeypatch):
     monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=404))
+    run = new_run()
     with pytest.raises(RuntimeError, match=r"not found \(404\).*UCG_SITE.*NETWORK_BACKUP=false"):
-        backup.main(new_run())
-    assert not list(settings.iterdir())
+        backup.main(run)
+    # Only what such a console does have is saved.
+    assert [f.name for f in settings.iterdir()] == [run["system_filename"]]
 
 
 def test_main_rejects_both_backups_switched_off(settings, monkeypatch):
@@ -544,6 +546,72 @@ def test_a_rejected_system_backup_without_network_backup_says_nothing_was_saved(
     with pytest.raises(RuntimeError, match=r"rejected \(403\).*Nothing was saved in this run\.$"):
         backup.main(new_run())
     assert not list(settings.iterdir())
+
+
+def test_a_failed_network_backup_does_not_stop_the_system_backup(settings, monkeypatch, capsys):
+    session = FakeSession(backup_status=500)
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    run = new_run()
+    with pytest.raises(requests.HTTPError, match="HTTP 500"):
+        backup.main(run)
+    assert run["filename"] is None
+    assert (settings / run["system_filename"]).read_bytes() == SYSTEM_DATA
+    assert "network_backup_failed" in [e["event"] for e in run_logs(capsys)]
+    assert session.calls[-1] == ("POST", "https://192.0.2.1/api/auth/logout")
+
+
+def test_both_errors_are_named_when_both_backups_fail(settings, monkeypatch):
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=500, system_status=403))
+    with pytest.raises(RuntimeError, match=r"^Network backup: HTTP 500\. System backup: System backup download rejected \(403\)"):
+        backup.main(new_run())
+
+
+def test_a_timeout_in_the_network_backup_does_not_start_the_system_backup(settings, monkeypatch):
+    # The deadline fires once: whatever came after it would run without one.
+    session = FakeSession()
+
+    def expire(*args):
+        raise backup.RunTimeout("too long")
+
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    monkeypatch.setattr(backup, "save_backup", expire)
+    with pytest.raises(backup.RunTimeout):
+        backup.main(new_run())
+    assert not [c for c in session.calls if c[0] == "GET"]
+
+
+def test_old_network_backups_expire_while_the_system_backup_fails(settings, monkeypatch):
+    # Only the kind that was saved: the last good system backups, however
+    # many, are not touched while no new ones arrive.
+    networks = [good_backup(settings, f"ucg-backup-2020010{i}-000000.unf", 40 + i) for i in range(1, 6)]
+    systems = [good_backup(settings, f"ucg-system-backup-2020010{i}-000000.unifi", 40 + i) for i in range(1, 6)]
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(system_status=403))
+    run = new_run()
+    with pytest.raises(RuntimeError, match="System backup download rejected"):
+        backup.main(run)
+    # The new one and the two newest old ones.
+    assert [f.exists() for f in networks] == [True, True, False, False, False]
+    assert all(f.exists() for f in systems)
+    assert (run["backups_kept"], run["system_backups_kept"]) == (backup.KEEP_NEWEST, 5)
+
+
+def test_old_system_backups_expire_while_the_network_backup_fails(settings, monkeypatch):
+    networks = [good_backup(settings, f"ucg-backup-2020010{i}-000000.unf", 40 + i) for i in range(1, 6)]
+    systems = [good_backup(settings, f"ucg-system-backup-2020010{i}-000000.unifi", 40 + i) for i in range(1, 6)]
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=500))
+    with pytest.raises(requests.HTTPError):
+        backup.main(new_run())
+    assert all(f.exists() for f in networks)
+    assert [f.exists() for f in systems] == [True, True, False, False, False]
+
+
+def test_nothing_expires_when_nothing_was_saved(settings, monkeypatch):
+    files = [good_backup(settings, f"ucg-backup-2020010{i}-000000.unf", 40 + i) for i in range(1, 6)]
+    files += [good_backup(settings, f"ucg-system-backup-2020010{i}-000000.unifi", 40 + i) for i in range(1, 6)]
+    monkeypatch.setattr(requests, "Session", lambda: FakeSession(backup_status=500, system_status=403))
+    with pytest.raises(RuntimeError):
+        backup.main(new_run())
+    assert all(f.exists() for f in files)
 
 
 @pytest.mark.parametrize("status,hint", [(403, "full rights on the console"), (401, "full rights"), (404, "too old")])
@@ -708,6 +776,7 @@ def test_download_path_variants(settings, monkeypatch, path, url):
 def test_a_download_url_that_is_not_a_path_on_the_console_is_refused(settings, monkeypatch, answer):
     session = FakeSession(backup_json={"data": [{"url": answer}]})
     monkeypatch.setattr(requests, "Session", lambda: session)
+    monkeypatch.setattr(backup, "SYSTEM_BACKUP", False)  # its download is a GET of its own
     with pytest.raises(RuntimeError, match="download URL|no download URL"):
         backup.main(new_run())
     # Nothing was fetched from anywhere, and the session was closed.

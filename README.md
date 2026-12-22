@@ -67,13 +67,15 @@ at container start via `RUN_ON_START`) the container:
    `NETWORK_BACKUP=false` skips steps 2 and 3.
 4. Downloads the console's system backup (`/api/backup/download`) and
    saves it as `ucg-system-backup-<timestamp>.unifi`, with the same check.
-   If the console refuses it, the run fails, and the Network backup from
-   step 3 stays. `SYSTEM_BACKUP=false` skips this step.
+   `SYSTEM_BACKUP=false` skips this step. The two backups don't depend on
+   each other: when one of them fails, the other one is still saved, and
+   the run counts as failed.
 5. Logs out again, also when a step failed.
 6. Deletes local backups older than `RETENTION_DAYS` (never the newest
    three of each kind, however old: if the console fails for weeks, the
-   last good backups stay), and optionally posts a notification to
-   `WEBHOOK_URL`.
+   last good backups stay). When one of the two backups failed, only old
+   files of the other kind are deleted; when nothing was saved, none are.
+   Then it optionally posts a notification to `WEBHOOK_URL`.
 
 Only one backup runs at a time: a run that starts while another one is
 still going (the start-up run, a manual one) is skipped with a warning.
@@ -372,7 +374,8 @@ and with `NOTIFY_ON_SUCCESS=true` also after a successful one.
 | `version` | Container version |
 
 Every key is always present; values that aren't known (e.g. `filename`
-when the login failed) are `null`.
+when the login failed) are `null`. When only one of the two backups failed,
+`status` is `failed` and the fields of the saved one are filled in.
 
 A failing webhook never fails the backup run: connection errors and
 `5xx` answers are retried twice (after 2 s and 5 s), then the run carries

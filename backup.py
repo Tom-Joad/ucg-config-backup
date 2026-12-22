@@ -177,6 +177,10 @@ MIN_BACKUP_BYTES = 1024
 # last good backups expire.
 KEEP_NEWEST = 3
 
+# The saved files of each kind, below BACKUP_DIR.
+NETWORK_FILES = "ucg-backup-*.unf"
+SYSTEM_FILES = "ucg-system-backup-*"
+
 # What a console sends instead of a backup when something is off (a login
 # page, an error object). A .unf file is encrypted binary.
 NOT_A_BACKUP_TYPES = ("text/html", "application/json")
@@ -196,6 +200,14 @@ class ConfigError(RuntimeError):
 
 class CertificateMismatch(RuntimeError):
     """The console presents another certificate than the pinned one; logged as `certificate_mismatch`."""
+
+
+class RunTimeout(RuntimeError):
+    """The run took longer than RUN_TIMEOUT."""
+
+
+def error_text(exc):
+    return str(exc) or type(exc).__name__
 
 
 def log(event, level="INFO", always=False, **fields):
@@ -333,7 +345,7 @@ def start_deadline(seconds):
     # SIGALRM interrupts a blocked read, which a requests timeout does not
     # (it is per wait, so a trickling download never trips it).
     def expired(signum, frame):
-        raise RuntimeError(
+        raise RunTimeout(
             f"The run took longer than RUN_TIMEOUT ({seconds} s) and was stopped. "
             "Is the console answering slowly, or the download stuck?"
         )
@@ -435,19 +447,38 @@ def main(run):
     login(session)
     # Logged out on every path, so a failed run leaves no session open on
     # the console.
+    network_error = system_error = None
     try:
         if NETWORK_BACKUP:
-            save_backup(session, run)
-        if SYSTEM_BACKUP:
-            save_system_backup(session, run)
+            try:
+                save_backup(session, run)
+            except Exception as exc:  # noqa: BLE001 - raised again below, the system backup doesn't depend on it
+                network_error = exc
+        # The deadline fires only once, so nothing more is requested after it.
+        if SYSTEM_BACKUP and not isinstance(network_error, RunTimeout):
+            if network_error:
+                log("network_backup_failed", "WARNING", error=error_text(network_error))
+            try:
+                save_system_backup(session, run)
+            except Exception as exc:  # noqa: BLE001 - raised again below, after the retention
+                system_error = exc
     finally:
         logout(session)
 
-    try:
-        apply_retention(run)
-    except OSError as exc:  # e.g. the folder can't be listed
-        run["retention_warnings"] = run.get("retention_warnings", 0) + 1  # the listing itself failed
-        log("retention_failed", "WARNING", error=str(exc))
+    # Also when one of the two failed, or the other kind would pile up for as
+    # long as that lasts. A kind that failed is left alone: its old backups
+    # are the last good ones.
+    if run["filename"] or run["system_filename"]:
+        failed = {kind for kind, error in ((NETWORK_FILES, network_error), (SYSTEM_FILES, system_error)) if error}
+        try:
+            apply_retention(run, skip=failed)
+        except OSError as exc:  # e.g. the folder can't be listed
+            run["retention_warnings"] = run.get("retention_warnings", 0) + 1  # the listing itself failed
+            log("retention_failed", "WARNING", error=str(exc))
+    if network_error and system_error:
+        raise RuntimeError(f"Network backup: {error_text(network_error).rstrip('.')}. System backup: {error_text(system_error)}") from system_error
+    if network_error or system_error:
+        raise network_error or system_error
     log("backup_completed", filename=run["filename"], system_filename=run["system_filename"])
 
 
@@ -566,8 +597,7 @@ def system_backup_suffix(resp):
 
 def save_system_backup(session, run):
     # The "Download Backup" button of the console itself ("Backup for All
-    # Applications and Settings"). The Network backup above, if any, is
-    # already saved when this fails.
+    # Applications and Settings"). It doesn't depend on the Network backup.
     log("system_download_started", "DEBUG")
     dl = session.get(f"{BASE}/api/backup/download", timeout=SYSTEM_BACKUP_TIMEOUT)
     if dl.status_code in (401, 403, 404):
@@ -693,7 +723,8 @@ def files_to_expire(pattern):
     return [f for _, _, f in entries if f not in protected]
 
 
-def apply_retention(run):
+def apply_retention(run, skip=()):
+    # skip: the kinds (NETWORK_FILES, SYSTEM_FILES) whose backups all stay.
     now = time.time()
     run["retention_warnings"] = 0
     for pattern in (".ucg-backup-*.unf.partial", ".ucg-system-backup-*.partial"):
@@ -705,14 +736,14 @@ def apply_retention(run):
         cutoff = now - RETENTION_DAYS * 86400
         sizes = [
             expire(f, cutoff, run)
-            for pattern in ("ucg-backup-*.unf", "ucg-system-backup-*")
+            for pattern in (NETWORK_FILES, SYSTEM_FILES) if pattern not in skip
             for f in files_to_expire(pattern)
         ]
         sizes = [size for size in sizes if size is not None]
         if sizes:
             log("retention_done", removed=len(sizes), older_than_days=RETENTION_DAYS, freed_bytes=sum(sizes))
-    run["backups_kept"] = sum(1 for f in BACKUP_DIR.glob("ucg-backup-*.unf") if os.path.isfile(f))
-    run["system_backups_kept"] = sum(1 for f in BACKUP_DIR.glob("ucg-system-backup-*") if os.path.isfile(f))
+    run["backups_kept"] = sum(1 for f in BACKUP_DIR.glob(NETWORK_FILES) if os.path.isfile(f))
+    run["system_backups_kept"] = sum(1 for f in BACKUP_DIR.glob(SYSTEM_FILES) if os.path.isfile(f))
 
 
 def success_message(run):
@@ -752,7 +783,7 @@ if __name__ == "__main__":
         finally:
             signal.alarm(0)  # the deadline is for the backup, not for the webhook after it
     except Exception as exc:  # noqa: BLE001 - top-level guard, must always notify+exit non-zero
-        message = str(exc) or type(exc).__name__
+        message = error_text(exc)
         event = {ConfigError: "config_invalid", CertificateMismatch: "certificate_mismatch"}.get(type(exc), "run_failed")
         log(event, "ERROR", error=message)
         notify(False, message, run)

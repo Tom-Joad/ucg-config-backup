@@ -5,8 +5,8 @@ Usage: stub_console.py TLS_PORT HOOK_PORT HOOK_LOG CERT KEY
 
 The UCG_SITE of the run picks the behaviour:
   good    a working console: login, backup command, two binary downloads
-  err200  answers the downloads with an error text and status 200
-  hang    never finishes the download
+  err200  answers the Network download with an error text and status 200
+  hang    never finishes the Network download
 Everything POSTed to http://...:HOOK_PORT/ is appended to HOOK_LOG.
 """
 import http.server

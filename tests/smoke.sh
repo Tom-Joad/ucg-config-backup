@@ -247,7 +247,7 @@ grep -qF "Expected $WRONG, got $PIN" "$WORK/run.out" || fail "no message naming 
 [[ -z $(find "$WORK/stub-backups" -name 'ucg-*') ]] || fail "a backup was saved despite a wrong pin"
 docker rm -f "$NAME" >/dev/null
 
-echo "== an error text with status 200 is no backup"
+echo "== an error text with status 200 is no backup, and the system backup is still saved"
 reset_stub_backups
 : > "$HOOKS"
 start_stub_container err200
@@ -256,7 +256,8 @@ docker exec "$NAME" /usr/local/bin/ucg-backup >"$WORK/run.out" 2>&1; rc=$?
 set -e
 [[ $rc != 0 ]] || fail "an error text was accepted as a backup"
 grep -q '"level":"ERROR","event":"run_failed","error":"Download is only' "$WORK/run.out" || fail "no error about the small download: $(cat "$WORK/run.out")"
-[[ -z $(find "$WORK/stub-backups" -name 'ucg-*') ]] || fail "an error text was kept as a backup"
+[[ -z $(find "$WORK/stub-backups" -name 'ucg-backup-*') ]] || fail "an error text was kept as a backup"
+[[ $(find "$WORK/stub-backups" -name 'ucg-system-backup-*.unifi' | wc -l) == 1 ]] || fail "the failed Network backup kept the system backup from being saved"
 for _ in $(seq 1 10); do grep -q '"status": *"failed"' "$HOOKS" && break; sleep 1; done
 grep -q '"status": *"failed"' "$HOOKS" || fail "no failure webhook arrived"
 docker rm -f "$NAME" >/dev/null
@@ -279,7 +280,8 @@ grep -q '"level":"ERROR","event":"run_summary","consoles":2,"failed":1,"failed_c
     || fail "no run summary naming the failed console: $(cat "$WORK/run.out")"
 [[ $(find "$WORK/stub-backups/nvr" -name 'ucg-backup-*.unf' | wc -l) == 1 ]] || fail "no Network backup in /backups/nvr"
 [[ $(find "$WORK/stub-backups/nvr" -name 'ucg-system-backup-*.unifi' | wc -l) == 1 ]] || fail "no system backup in /backups/nvr"
-[[ -z $(find "$WORK/stub-backups" -maxdepth 1 -name 'ucg-*') ]] || fail "console 1 kept its error text, or console 2 wrote to the root"
+[[ -z $(find "$WORK/stub-backups" -maxdepth 1 -name 'ucg-backup-*') ]] || fail "console 1 kept its error text, or console 2 wrote to the root"
+[[ $(find "$WORK/stub-backups" -maxdepth 1 -name 'ucg-system-backup-*' | wc -l) == 1 ]] || fail "not exactly console 1's system backup in the root"
 for _ in $(seq 1 10); do [[ $(wc -l <"$HOOKS") -ge 2 ]] && break; sleep 1; done
 [[ $(wc -l <"$HOOKS") == 2 ]] || fail "expected two webhooks, got: $(cat "$HOOKS")"
 grep -q '"status": *"failed".*"console": *"console-1"' "$HOOKS" || fail "no failure webhook of console 1: $(cat "$HOOKS")"
