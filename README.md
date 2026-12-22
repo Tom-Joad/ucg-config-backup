@@ -493,6 +493,10 @@ alone.
   see [Pinning the console's certificate](#pinning-the-consoles-certificate).
   The pin replaces the certificate-authority and host-name checks: a
   certificate renewed on the console needs the new fingerprint here.
+* The console is always reached directly: `HTTPS_PROXY`, `HTTP_PROXY` and
+  `ALL_PROXY` only apply to the webhook. `REQUESTS_CA_BUNDLE` (a CA file to
+  check the console's certificate against) only counts with
+  `VERIFY_SSL=true`.
 * Use a dedicated local admin account scoped to what backups need. Don't
   reuse your primary login.
 * The backup files hold the console's whole configuration. With the

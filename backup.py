@@ -379,6 +379,10 @@ class PinnedAdapter(requests.adapters.HTTPAdapter):
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, assert_fingerprint=CERT_SHA256, **kwargs)
 
+    # Connections through a proxy come from a pool of their own.
+    def proxy_manager_for(self, proxy, **proxy_kwargs):
+        return super().proxy_manager_for(proxy, assert_fingerprint=CERT_SHA256, **proxy_kwargs)
+
 
 def check_console_certificate(session):
     # Logs the console's fingerprint so it can be copied into
@@ -440,7 +444,12 @@ def main(run):
     start_deadline(RUN_TIMEOUT)
 
     session = requests.Session()
-    session.verify = VERIFY_SSL
+    # Nothing from the environment: the login must not go through a proxy
+    # (HTTPS_PROXY, ALL_PROXY) that could answer in the console's place, and
+    # requests would let REQUESTS_CA_BUNDLE overrule VERIFY_SSL=false. With
+    # VERIFY_SSL=true such a CA bundle is still the one to check against.
+    session.trust_env = False
+    session.verify = VERIFY_SSL and (os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or True)
     check_console_certificate(session)
 
     log("login", "DEBUG", host=HOST, user=USERNAME)

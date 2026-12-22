@@ -1149,6 +1149,74 @@ def test_the_pinned_adapter_refuses_another_certificate_on_every_connection(tls_
     assert session.get(backup.BASE + "/api/backup/download", timeout=5).status_code == 200
 
 
+@pytest.fixture
+def spy_proxy():
+    """An HTTP proxy that takes every connection's first bytes and answers 502."""
+    import socketserver
+
+    seen = []
+
+    class Proxy(socketserver.BaseRequestHandler):
+        def handle(self):
+            seen.append(self.request.recv(1024))
+            self.request.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", seen
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("name", ["HTTPS_PROXY", "https_proxy", "ALL_PROXY"])
+@pytest.mark.parametrize("pinned", [True, False])
+def test_the_console_is_never_reached_through_a_proxy(tls_console, spy_proxy, monkeypatch, name, pinned):
+    # The connections of a proxy are not made by the pinned adapter's pool, and
+    # whoever runs the proxy could answer in the console's place.
+    fingerprint, folder = tls_console
+    url, seen = spy_proxy
+    for other in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv(name, url)
+    monkeypatch.setattr(backup, "VERIFY_SSL", False)
+    monkeypatch.setattr(backup, "CERT_SHA256", fingerprint if pinned else "")
+    backup.main(new_run())
+    assert seen == []
+    assert len(list(folder.glob("ucg-*"))) == 2
+
+
+def test_the_pinned_adapter_also_pins_connections_through_a_proxy(monkeypatch):
+    monkeypatch.setattr(backup, "CERT_SHA256", "cd" * 32)
+    manager = backup.PinnedAdapter().proxy_manager_for("http://192.0.2.9:3128")
+    assert manager.connection_pool_kw["assert_fingerprint"] == "cd" * 32
+
+
+@pytest.mark.parametrize("name", ["REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"])
+def test_a_ca_bundle_in_the_environment_does_not_overrule_verify_ssl_false(tls_console, monkeypatch, name):
+    import certifi
+
+    fingerprint, folder = tls_console
+    monkeypatch.setenv(name, certifi.where())
+    monkeypatch.setattr(backup, "VERIFY_SSL", False)
+    backup.main(new_run())
+    assert len(list(folder.glob("ucg-*"))) == 2
+
+
+@pytest.mark.parametrize("env,verify", [
+    ({}, True), ({"REQUESTS_CA_BUNDLE": "/r.pem", "CURL_CA_BUNDLE": "/c.pem"}, "/r.pem"), ({"CURL_CA_BUNDLE": "/c.pem"}, "/c.pem"),
+])
+def test_verify_ssl_true_still_uses_a_ca_bundle_from_the_environment(settings, monkeypatch, env, verify):
+    for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    session = FakeSession()
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    monkeypatch.setattr(backup, "VERIFY_SSL", True)
+    backup.main(new_run())
+    assert session.verify == verify and session.trust_env is False
+
+
 def test_a_pin_mismatch_is_logged_as_certificate_mismatch(tls_console):
     fingerprint, folder = tls_console
     out = run_entry_point({
