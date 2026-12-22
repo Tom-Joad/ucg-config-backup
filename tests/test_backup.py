@@ -703,6 +703,11 @@ def test_blanks_around_the_host_are_trimmed_like_the_init_step_does():
         "('192.0.2.1:8443', 'default', 'https://h.example/x', 1800)"
 
 
+@pytest.mark.parametrize("value,days", [("", 30), ("   ", 30), (" 7 ", 7), ("0", 0)])
+def test_a_blank_retention_is_the_default_like_in_the_init_step(value, days):
+    assert console_settings(RETENTION_DAYS=value)["RETENTION_DAYS"] == days
+
+
 @pytest.mark.parametrize("value", ["0", "-5", "abc", "1.5"])
 def test_main_rejects_a_bad_run_timeout(settings, monkeypatch, value):
     monkeypatch.setattr(backup, "RUN_TIMEOUT", None)

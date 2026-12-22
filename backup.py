@@ -113,7 +113,7 @@ def read_bool(name, default):
 VERIFY_SSL = read_bool(var("VERIFY_SSL"), "false")
 BACKUP_DIR = pathlib.Path(os.environ.get("LOCAL_BACKUP_DIR", "/backups")) / NAME
 try:
-    RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "30"))
+    RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "").strip() or "30")
 except ValueError:
     RETENTION_DAYS = None  # rejected in main(), so the failure goes out via the webhook
 if RETENTION_DAYS is not None and RETENTION_DAYS < 0:
