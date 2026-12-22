@@ -278,7 +278,15 @@ def notify(ok, message, run):
         except Exception as exc:  # noqa: BLE001
             problem = type(exc).__name__
         else:
-            if resp.ok:
+            if resp.history and resp.request.method != "POST":
+                # A 301, 302 or 303 turns the POST into a GET without the
+                # message, whatever the answer to that is. (307 and 308 keep it.)
+                log("webhook_rejected", "WARNING", target=target, problem=(
+                    f"HTTP {resp.history[0].status_code} redirect, the message was not delivered; "
+                    "set WEBHOOK_URL to the final address"
+                ))
+                return
+            if resp.status_code < 300:
                 return
             problem = f"HTTP {resp.status_code}"
             if resp.status_code < 500:

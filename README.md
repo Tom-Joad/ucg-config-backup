@@ -376,7 +376,9 @@ when the login failed) are `null`.
 
 A failing webhook never fails the backup run: connection errors and
 `5xx` answers are retried twice (after 2 s and 5 s), then the run carries
-on. Logs only ever show the scheme and host of `WEBHOOK_URL`, since its
+on. `WEBHOOK_URL` must be the final address: a redirect with `301`, `302` or
+`303` (often from `http://` to `https://`) drops the message, which is
+logged as `webhook_rejected`. Logs only ever show the scheme and host of `WEBHOOK_URL`, since its
 path usually is the secret (HA webhook id, ntfy topic, Healthchecks UUID).
 
 ### Healthchecks.io

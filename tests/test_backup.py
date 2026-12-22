@@ -23,6 +23,8 @@ SYSTEM_DATA = b"\x00system" + bytes(range(255, -1, -1)) * 8
 
 
 class FakeResponse:
+    history = ()  # no redirects
+
     def __init__(self, status=200, headers=None, json_data=None, content=b"", text=""):
         self.status_code = status
         self.headers = headers or {}
@@ -163,6 +165,62 @@ def test_notify_does_not_retry_on_4xx(monkeypatch):
     monkeypatch.setattr(requests, "post", lambda *a, **k: calls.append(1) or FakeResponse(status=404))
     backup.notify(False, "x", new_run())
     assert len(calls) == 1
+
+
+@pytest.fixture
+def redirecting_hook(monkeypatch):
+    """A webhook at /<status> that redirects with that status; records what arrives at /final."""
+    import http.server
+
+    arrived = []
+
+    class Hook(http.server.BaseHTTPRequestHandler):
+        def answer(self):
+            body = self.rfile.read(int(self.headers.get("content-length", 0)))
+            if self.path == "/final":
+                arrived.append((self.command, body))
+                self.send_response(200)
+            else:
+                self.send_response(int(self.path[1:4]))
+                if not self.path.endswith("/bare"):
+                    self.send_header("Location", "/final")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_POST = answer
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Hook)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(backup, "WEBHOOK_FORMAT", "text")
+    monkeypatch.setattr(time, "sleep", lambda s: pytest.fail("must not retry"))
+    yield f"http://127.0.0.1:{server.server_address[1]}", arrived
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("path", ["301", "302", "303", "302/bare"])
+def test_a_redirect_that_loses_the_message_is_logged(redirecting_hook, monkeypatch, capsys, path):
+    # The redirect turns the POST into a GET without a body, and the page it
+    # ends on answers 200.
+    base, arrived = redirecting_hook
+    monkeypatch.setattr(backup, "WEBHOOK_URL", f"{base}/{path}")
+    backup.notify(False, "boom", new_run())
+    assert ("POST", b"UCG backup FAILED: boom") not in arrived
+    events = run_logs(capsys)
+    assert [e["event"] for e in events] == ["webhook_rejected"]
+    assert events[0]["problem"].startswith(f"HTTP {path[:3]}") and events[0]["target"] == f"{base}/..."
+
+
+@pytest.mark.parametrize("path", ["307", "308"])
+def test_a_redirect_that_keeps_the_message_still_works(redirecting_hook, monkeypatch, capsys, path):
+    base, arrived = redirecting_hook
+    monkeypatch.setattr(backup, "WEBHOOK_URL", f"{base}/{path}")
+    backup.notify(False, "boom", new_run())
+    assert arrived == [("POST", b"UCG backup FAILED: boom")]
+    assert run_logs(capsys) == []
 
 
 HC_UUID = "https://hc-ping.com/0b7e8a52-6d0c-4a55-9d61-3f1c2a4b5d6e"
