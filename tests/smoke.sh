@@ -18,7 +18,7 @@ PUID=$(id -u); PGID=$(id -g)
 STUB_PID=
 cleanup() {
     [[ -z $STUB_PID ]] || kill "$STUB_PID" 2>/dev/null || true
-    docker rm -f "$NAME" >/dev/null 2>&1 || true
+    docker rm -fv "$NAME" >/dev/null 2>&1 || true
     # The container writes some files as root (e.g. the crontab), which the
     # calling user can't remove; clean up through a container.
     docker run --rm --entrypoint sh -v "$WORK:/w" "$IMAGE" -c 'rm -rf /w/*' >/dev/null 2>&1 || true
@@ -48,7 +48,7 @@ echo "== without UCG_HOST the container stops"
 docker run -d --name "$NAME" -e UCG_USERNAME=x -e UCG_PASSWORD=x "$IMAGE" >/dev/null
 wait_for_exit || fail "kept running without UCG_HOST"
 in_log 'ERROR: UCG_HOST is required' || fail "no message about UCG_HOST"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 # A setting that must stop the container: name of the case, the expected
 # ERROR text, then the extra docker run arguments.
@@ -60,7 +60,7 @@ expect_stop() {
     in_log "$expected" || fail "no ERROR for $what"
     # FORBIDDEN: text that must not appear in the log (a secret).
     if [[ -n ${FORBIDDEN:-} ]] && in_log "$FORBIDDEN"; then fail "the log of $what shows ${FORBIDDEN}"; fi
-    docker rm -f "$NAME" >/dev/null
+    docker rm -fv "$NAME" >/dev/null
 }
 
 expect_stop "a schedule that isn't five fields" 'ERROR: CRON_SCHEDULE must have five' -e CRON_SCHEDULE='every day'
@@ -110,7 +110,7 @@ for _ in $(seq 1 30); do
 done
 crontab=$(docker exec "$NAME" crontab -l -u root)
 grep -qF '5 2 * * * /usr/local/bin/ucg-backup' <<<"$crontab" || fail "schedule not installed without volumes"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 wait_for_log() { # pattern
     for _ in $(seq 1 30); do
@@ -133,7 +133,7 @@ check_backup_dir() {
     wait_for_log '\[ls\.io-init\] done'
     [[ $(stat -c %u "$WORK/$dir") == "$want_owner" ]] || fail "$dir: owner is $(stat -c %u "$WORK/$dir"), not $want_owner"
     [[ $(stat -c %a "$WORK/$dir") == "$want_mode" ]] || fail "$dir: mode is $(stat -c %a "$WORK/$dir"), not $want_mode"
-    docker rm -f "$NAME" >/dev/null
+    docker rm -fv "$NAME" >/dev/null
 }
 
 echo "== a root-owned backup folder is handed to PUID with the mode UMASK=002 asks for"
@@ -157,7 +157,7 @@ wait_for_log '\[ls\.io-init\] done'
 [[ $(stat -c '%u %a' "$WORK/consoles/nvr") == "$PUID 750" ]] || fail "nvr is $(stat -c '%u %a' "$WORK/consoles/nvr"), not $PUID 750"
 [[ $(stat -c %u "$WORK/consoles/other") == 0 ]] || fail "a folder that belongs to no console was handed over"
 [[ $(stat -c %u "$WORK/consoles/target") == 0 ]] || fail "a link in the place of a console's folder was followed"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 # The wrapper drops to abc and gives it a HOME it can read. A stand-in for
 # backup.py reports who runs it; the real one needs a console.
@@ -171,7 +171,7 @@ docker run -d --name "$NAME" -e PUID="$PUID" -e PGID="$PGID" -e UCG_HOST=x -e UC
     -e RUN_ON_START=TRUE -v "$WORK/fake-backup.py:/usr/local/bin/backup.py:ro" "$IMAGE" >/dev/null
 wait_for_log 'FAKE-RUN'
 in_log "FAKE-RUN uid=$PUID home=/tmp" || fail "the wrapper did not run Python as PUID with HOME=/tmp"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 # The wrapper's own limit is RUN_TIMEOUT plus 120 s. Blanks and a leading zero
 # are allowed in the setting and must not shorten it.
@@ -187,7 +187,7 @@ for value in ' 3600 ' 0600 0900; do
         -e RUN_TIMEOUT="$value" -v "$WORK/fake-timeout:/usr/local/bin/timeout:ro" "$IMAGE" >/dev/null
     wait_for_log 'FAKE-TIMEOUT'
     in_log "FAKE-TIMEOUT -s KILL $seconds " || fail "RUN_TIMEOUT='$value' does not give the wrapper $seconds s"
-    docker rm -f "$NAME" >/dev/null
+    docker rm -fv "$NAME" >/dev/null
 done
 
 # --- runs against a stub console ----------------------------------------------
@@ -241,7 +241,7 @@ set -e
 [[ $other_rc != 0 ]] || fail "a run as abc exited 0"
 grep -q '"event":"lock_unavailable"' <<<"$other" || fail "no clear message for a run as abc: $other"
 if grep -q 'already running' <<<"$other"; then fail "a run as abc claimed another run was going"; fi
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 echo "== a certificate pin: the right one works, a wrong one fails with both fingerprints"
 PIN=$(openssl x509 -in "$WORK/stub.crt" -noout -fingerprint -sha256 | cut -d= -f2)
@@ -249,7 +249,7 @@ reset_stub_backups
 start_stub_container good -e VERIFY_SSL=true -e UCG_CERT_SHA256="$(tr 'A-F' 'a-f' <<<"$PIN")"
 docker exec "$NAME" /usr/local/bin/ucg-backup >"$WORK/run.out" 2>&1 || { cat "$WORK/run.out" >&2; fail "a run with the right pin failed"; }
 grep -qF "\"sha256\":\"$PIN\"" "$WORK/run.out" || fail "the console's fingerprint is not in the log"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 reset_stub_backups
 WRONG=$(printf 'AB:%.0s' $(seq 1 31))AB
 start_stub_container good -e UCG_CERT_SHA256="$WRONG"
@@ -259,7 +259,7 @@ set -e
 [[ $rc != 0 ]] || fail "a wrong pin was accepted"
 grep -qF "Expected $WRONG, got $PIN" "$WORK/run.out" || fail "no message naming both fingerprints: $(cat "$WORK/run.out")"
 [[ -z $(find "$WORK/stub-backups" -name 'ucg-*') ]] || fail "a backup was saved despite a wrong pin"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 echo "== an error text with status 200 is no backup, and the system backup is still saved"
 reset_stub_backups
@@ -274,7 +274,7 @@ grep -q '"level":"ERROR","event":"run_failed","error":"Download is only' "$WORK/
 [[ $(find "$WORK/stub-backups" -name 'ucg-system-backup-*.unifi' | wc -l) == 1 ]] || fail "the failed Network backup kept the system backup from being saved"
 for _ in $(seq 1 10); do grep -q '"status": *"failed"' "$HOOKS" && break; sleep 1; done
 grep -q '"status": *"failed"' "$HOOKS" || fail "no failure webhook arrived"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 echo "== two consoles: one fails, the other is still backed up into its own folder"
 reset_stub_backups
@@ -302,7 +302,7 @@ grep -q '"status": *"failed".*"console": *"console-1"' "$HOOKS" || fail "no fail
 grep -q '"status": *"ok".*"console": *"nvr"' "$HOOKS" || fail "no success webhook of console 2: $(cat "$HOOKS")"
 if grep -q "$SECRET2" "$WORK/run.out" || in_log "$SECRET2"; then fail "the log shows the second console's password"; fi
 if docker exec "$NAME" grep -rqs "$SECRET2" /backups /etc /tmp; then fail "the second console's password was written to a file"; fi
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 echo "== a hanging download is stopped, and skipped runs raise an alarm"
 reset_stub_backups
@@ -319,7 +319,7 @@ grep -q '3 backup runs in a row were skipped' "$HOOKS" || fail "no alarm after t
 [[ $(grep -c '3 backup runs in a row' "$HOOKS") == 1 ]] || fail "the alarm was sent more than once"
 for _ in $(seq 1 40); do in_log 'run took longer than RUN_TIMEOUT' && break; sleep 1; done
 in_log 'run took longer than RUN_TIMEOUT' || fail "the hanging run was not stopped by RUN_TIMEOUT"
-docker rm -f "$NAME" >/dev/null
+docker rm -fv "$NAME" >/dev/null
 
 echo "== start"
 # A /config mount left over from 2.1.x, with its old crontab: the image no
