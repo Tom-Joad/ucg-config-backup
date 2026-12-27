@@ -8,5 +8,5 @@ idna==3.22
     # via requests
 requests==2.34.2
     # via -r requirements.txt (direct)
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
