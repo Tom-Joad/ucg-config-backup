@@ -5,6 +5,12 @@ All notable changes to this project are listed here. Versions follow
 upgrading (a renamed or removed setting, a different folder layout, a changed
 webhook payload) only comes with a new major version.
 
+## [2.7.3] - 2027-01-02
+
+### Security
+- Security updates of the distribution packages, picked up by rebuilding the image:
+  - `sqlite-libs` 3.54.1-r2 (CVE-2026-154739, CVE-2026-154740)
+
 ## [2.7.2] - 2026-12-30
 
 ### Changed
@@ -535,6 +541,7 @@ webhook payload) only comes with a new major version.
 Initial release: local-API backup flow, cron scheduling, retention, webhook
 notifications, multi-arch image, Unraid and Synology documentation.
 
+[2.7.3]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.7.2...v2.7.3
 [2.7.2]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.7.1...v2.7.2
 [2.7.1]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/Tom-Joad/ucg-config-backup/compare/v2.6.15...v2.7.0
